@@ -61,3 +61,7 @@ cache/
 
 # Misc
 untitled folder/
+
+# Claude Code worktrees and local planning (developer-only artifacts)
+.claude/worktrees/
+.planning/
