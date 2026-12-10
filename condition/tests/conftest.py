@@ -14,6 +14,7 @@ LAT0, LON0 = 0.35, 32.50
 M_PER_DEG = 111_194.9
 LENGTH_M, SPEED, STOP_AT_S, STOP_S, FPS = 500.0, 10.0, 25, 30, 10
 W, H = 320, 180
+CODECS = (("mp4v", "mp4"), ("avc1", "mp4"), ("MJPG", "avi"))
 T_OUT = datetime(2026, 12, 1, 7, 0, 0, tzinfo=timezone.utc)
 T_BACK = datetime(2026, 12, 1, 7, 10, 0, tzinfo=timezone.utc)
 CAMERA_UTC_OFFSET = 8  # camera left on the wrong zone, as in the real survey
@@ -55,8 +56,16 @@ def write_video(folder: Path, start: datetime, reverse: bool, clock_error_s: int
     """One clip named in camera-local time. ``clock_error_s`` shifts the name only."""
     folder.mkdir(parents=True, exist_ok=True)
     local = start + timedelta(hours=CAMERA_UTC_OFFSET, seconds=clock_error_s)
-    path = folder / f"{local:%Y%m%d_%H%M%S}.mp4"
-    out = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), FPS, (W, H))
+    out = path = None
+    for codec, ext in CODECS:  # OpenCV builds differ in which encoders they ship
+        path = folder / f"{local:%Y%m%d_%H%M%S}.{ext}"
+        out = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*codec), FPS, (W, H))
+        if out.isOpened():
+            break
+        out.release()
+        path.unlink(missing_ok=True)
+    else:
+        pytest.skip("this OpenCV build cannot write test video (tried mp4v, avc1, MJPG)")
     rng = np.random.default_rng(1)
     texture = None
     for i in range(DURATION_S * FPS):
