@@ -119,7 +119,7 @@ def extract_frames(
     video_path: str,
     interval_seconds: int = 5,
     output_dir: str = None,
-    max_width: int = 1280,
+    max_width: int = 2576,  # model native limit; never downscale for condition (CLAUDE.md)
 ) -> list[dict]:
     """Extract frames from video at interval.
 
