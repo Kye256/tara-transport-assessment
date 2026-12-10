@@ -1,0 +1,15 @@
+name: ci
+on:
+  pull_request:
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"  # requirements.txt pins (rasterio 1.5.0) need 3.12 or later
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: python tools/verify.py --stage 0

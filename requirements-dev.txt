@@ -1,0 +1,2 @@
+# Development and test tools
+pytest==9.2.0
