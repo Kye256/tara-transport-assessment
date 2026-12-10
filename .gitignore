@@ -85,3 +85,4 @@ store-manifest.json
 condition-signals/
 video_pass_*.csv
 gps_pass_*.csv
+checksums.sha256
