@@ -225,10 +225,17 @@ def frames_to_condition_geojson(
     # ------------------------------------------------------------------
     def _frame_epoch(frame: dict) -> float | None:
         """Return the UTC epoch seconds for *frame*, or None."""
+        # Prefer the frame's own clip start: cumulative time from the first
+        # clip drifts whenever the recording has gaps between clips.
+        vst, clip_ts = frame.get("video_start_time"), frame.get("clip_time_sec")
+        if vst and clip_ts is not None:
+            local_dt = datetime.strptime(vst, "%Y-%m-%d %H:%M:%S")
+            local_dt = local_dt.replace(tzinfo=timezone(timedelta(hours=3)))
+            return local_dt.astimezone(timezone.utc).timestamp() + clip_ts
         ts_sec = frame.get("timestamp_sec")
         if ts_sec is None:
             return None
-        # Prefer the function-level video_start_time
+        # Otherwise the function-level video_start_time
         if video_start_epoch is not None:
             return video_start_epoch + ts_sec
         # Fall back to per-frame video_start_time field
@@ -333,13 +340,14 @@ def frames_to_condition_geojson(
                 window_start = first_ep - 30.0
             else:
                 prev_last = section_epochs[idx - 1][1]
-                window_start = (prev_last + first_ep) / 2.0 if prev_last is not None else first_ep - 30.0
+                # max(): never reach back more than 30 s, so a recording gap isn't drawn as road
+                window_start = max((prev_last + first_ep) / 2.0, first_ep - 30.0) if prev_last is not None else first_ep - 30.0
 
             if idx == len(sections) - 1:
                 window_end = (last_ep or first_ep) + 30.0
             else:
                 next_first = section_epochs[idx + 1][0]
-                window_end = ((last_ep or first_ep) + next_first) / 2.0 if next_first is not None else (last_ep or first_ep) + 30.0
+                window_end = min(((last_ep or first_ep) + next_first) / 2.0, (last_ep or first_ep) + 30.0) if next_first is not None else (last_ep or first_ep) + 30.0
 
         # Try GPX trackpoints first (densest, follows actual road)
         if trackpoints and window_start is not None:

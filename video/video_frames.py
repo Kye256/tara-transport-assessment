@@ -93,6 +93,7 @@ def _extract_from_single_file(
                 frame_data = {
                     "frame_index": global_idx,
                     "timestamp_sec": cumulative_ts,
+                    "clip_time_sec": local_ts,  # seconds from this clip's own start
                     "image_path": image_path,
                     "image_base64": image_base64,
                     "clip_filename": os.path.basename(video_path),
@@ -118,7 +119,7 @@ def extract_frames(
     video_path: str,
     interval_seconds: int = 5,
     output_dir: str = None,
-    max_width: int = 1280,
+    max_width: int = 2576,  # model native limit; never downscale for condition (CLAUDE.md)
 ) -> list[dict]:
     """Extract frames from video at interval.
 

@@ -70,18 +70,19 @@ def assess_frame(image_base64: str, anthropic_client, model: str = "claude-opus-
             text = re.sub(r'^```(?:json)?\s*', '', text)
             text = re.sub(r'\s*```$', '', text)
             result = json.loads(text)
+            missing = {"condition_class", "iri_estimate", "surface_type", "distress_types"} - result.keys()
+            if missing:
+                raise ValueError(f"response missing {sorted(missing)}")
             # Ensure activity_profile has safe defaults
             result.setdefault("activity_profile", DEFAULT_ASSESSMENT["activity_profile"])
             return result
-        except json.JSONDecodeError:
-            if attempt == 0:
-                continue
-            return dict(DEFAULT_ASSESSMENT)
         except Exception as e:
+            # Never substitute a default rating: a failed frame must stay unassessed,
+            # otherwise a retired model or bad JSON silently reads as "fair, IRI 8".
             if attempt == 0:
                 continue
-            print(f"  Vision API error: {e}")
-            return dict(DEFAULT_ASSESSMENT)
+            print(f"  Vision assessment failed ({type(e).__name__}: {e})")
+            return None
 
 
 _MOCK_COUNTER = 0
@@ -170,6 +171,10 @@ def assess_frame_mock(image_base64: str) -> dict:
     }
 
 
+# ponytail: fixed threshold; tune once the validation set shows real failure rates
+MAX_FAILED_SHARE = 0.2
+
+
 def assess_road(
     frames_with_gps: list[dict],
     anthropic_client=None,
@@ -188,6 +193,7 @@ def assess_road(
         frames = [frames[i] for i in indices]
 
     total = len(frames)
+    failed: list[dict] = []
     for i, frame in enumerate(frames):
         if use_mock:
             assessment = assess_frame_mock(frame["image_base64"])
@@ -196,10 +202,21 @@ def assess_road(
             if i < total - 1:
                 time.sleep(delay)
 
+        if assessment is None:
+            failed.append(frame)
+            print(f"    Assessing frame {i + 1}/{total}... [UNASSESSED]")
+            continue
         frame["assessment"] = assessment
         cond = assessment["condition_class"]
         iri = assessment["iri_estimate"]
         print(f"    Assessing frame {i + 1}/{total}... [{cond}, IRI ~{iri}]")
+
+    if total and len(failed) / total > MAX_FAILED_SHARE:
+        raise RuntimeError(
+            f"{len(failed)}/{total} frames failed vision assessment (model {model!r}). "
+            "Check the model id and API key before trusting any results."
+        )
+    frames = [f for f in frames if "assessment" in f]
 
     # Build summary
     conditions = [f["assessment"]["condition_class"] for f in frames]
@@ -216,7 +233,8 @@ def assess_road(
     surface_counts = Counter(surfaces)
 
     summary = {
-        "total_frames_assessed": total,
+        "total_frames_assessed": len(frames),
+        "frames_unassessed": len(failed),
         "condition_distribution": condition_counts,
         "average_iri": round(sum(iris) / len(iris), 1) if iris else 0,
         "dominant_surface": surface_counts.most_common(1)[0][0] if surface_counts else "unknown",
