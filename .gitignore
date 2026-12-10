@@ -67,3 +67,21 @@ out/
 
 # Stage briefs for the staged build (the Python rule above ignores every build/ folder)
 !docs/build/
+
+# Survey material. This repository is public: footage, GPS tracks, frames and
+# the files that describe a real survey stay out of it.
+*.MP4
+*.MOV
+*.AVI
+*.gpx
+*.GPX
+data/NamungoonaKakiri/
+data/surveys/
+survey.yaml
+survey.draft.yaml
+ingest.json
+sync.json
+store-manifest.json
+condition-signals/
+video_pass_*.csv
+gps_pass_*.csv
