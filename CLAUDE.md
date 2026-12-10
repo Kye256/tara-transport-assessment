@@ -66,5 +66,6 @@ Kasangati-Matugga road, Wakiso District, Uganda (part of Kira-Kasangati-Matugga 
 - Config values in config/parameters.py, not hardcoded
 - All costs in USD, distances in km
 - Economic parameters: EOCK 12%, FEP 7.5%, NTP 1%
+- Road condition must never be assessed from downscaled images. Send dashcam frames (or carriageway crops) at native resolution; current Claude models accept up to 2576 px long edge / 4784 visual tokens, so a full 1920x1080 frame fits as-is (~2,700 tokens). Surface type comes from the road inventory, not per-frame vision.
 - Python venv: `venv/bin/python` (create with `python3 -m venv venv && venv/bin/pip install -r requirements.txt`)
 - Run with: `venv/bin/python app.py` (port 8050)
