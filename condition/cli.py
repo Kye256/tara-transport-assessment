@@ -6,7 +6,7 @@ import argparse
 import json
 import sys
 
-from condition import contact, frames, reference, sync
+from condition import contact, frames, ingest, reference, sync
 from condition.manifest import Manifest, load_manifest
 from video.gps_utils import parse_gpx_folder
 
@@ -16,7 +16,7 @@ def run_sync(m: Manifest, skip_stop_check: bool = False) -> dict:
     report = {"camera_utc_offset_hours": m.camera.utc_offset_hours, "passes": {}}
     for p in m.passes:
         tps = parse_gpx_folder(str(p.gpx))
-        clips = sync.clips_for_pass(sync.probe_clips(p.clips_dir, m.camera.utc_offset_hours), tps)
+        clips = ingest.pass_clips(p.clips_dir, m.camera.utc_offset_hours, tps)
         check = {"status": "skipped"} if skip_stop_check else sync.stop_check(clips, tps)
         report["passes"][p.id] = {"stop_check": check, "clips": sync.clips_report(clips)}
         print(f"[sync] {p.id}: {len(clips)} clips, {clips[0].width}x{clips[0].height}, stop check {check}")
@@ -48,7 +48,7 @@ def run_frames(m: Manifest) -> list[dict]:
     rows = []
     for p in m.passes:
         tps = parse_gpx_folder(str(p.gpx))
-        clips = sync.clips_for_pass(sync.probe_clips(p.clips_dir, m.camera.utc_offset_hours), tps)
+        clips = ingest.pass_clips(p.clips_dir, m.camera.utc_offset_hours, tps)
         targets = frames.passing_times(line, tps, m.frame_spacing_m, m.section_length_m)
         rows += frames.extract_pass(p.id, clips, targets, m.camera.crop, m.out_dir, m.section_length_m, line, m.image_format)
     frames.write_frames_csv(rows, m.out_dir / "frames.csv")
@@ -65,8 +65,13 @@ def run_sheets(m: Manifest) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Entry point."""
-    ap = argparse.ArgumentParser(prog="python -m condition", description=__doc__)
+    """Entry point. ``ingest`` takes a folder and GPX files; the other stages take a manifest."""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "ingest":
+        return ingest.main(argv[1:])
+    ap = argparse.ArgumentParser(prog="python -m condition", description=__doc__,
+                                 epilog="To inventory a survey folder and draft a manifest: "
+                                        "python -m condition ingest --help")
     ap.add_argument("stage", choices=["sync", "reference", "frames", "sheets", "all"])
     ap.add_argument("manifest", help="path to survey.yaml")
     ap.add_argument("--skip-stop-check", action="store_true",

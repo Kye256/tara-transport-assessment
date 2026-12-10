@@ -2,6 +2,28 @@
 
 Phases 0 and 1 only. No API calls happen here yet.
 
+## Start with ingest
+
+```
+venv/bin/python -m condition ingest <clips_dir> <gpx> [<gpx> ...] --utc-offset-hours 3 --out <dir>
+```
+
+Give it the clips folder and one GPX file per pass. `--utc-offset-hours` is the zone of the time in
+the clip filenames (3 for East Africa Time); it is required and never guessed. It writes:
+
+- `ingest.json`: each pass (time range, length, its clips, any gaps between clips) and every video
+  file in the folder with the pass it belongs to or the reason it belongs to none (`unreadable`,
+  `outside every pass`, `no time in filename`).
+- `survey.draft.yaml`: a manifest with the passes filled in. Fill in `survey_id`, `road_name`,
+  `surface_type` and `chainage_origin` yourself, then save it as `survey.yaml`. The longest pass is
+  marked primary.
+
+Passes can share one clips folder, and unrelated or damaged clips can stay in it. The run stops only
+when an unreadable clip lies inside a pass, or when no clip overlaps any GPX file (usually a wrong
+clock offset).
+
+## Then run the stages
+
 ```
 venv/bin/python -m condition all survey.yaml      # or: sync | reference | frames | sheets
 ```
