@@ -60,7 +60,7 @@ Kasangati-Matugga road, Wakiso District, Uganda (part of Kira-Kasangati-Matugga 
 - Test: `venv/bin/python -m video.test_pipeline` (runs mock pipeline on demo data, validates 12 checks)
 
 ## Condition engine v2 (`condition/`)
-- Section-based replacement for the per-frame video pipeline. Phases 0 and 1 are built: manifest, clock sync with stop check, chainage and 100 m sections, native-resolution frames every 10 m, contact sheets. No API calls yet. See `condition/README.md`.
+- Section-based replacement for the per-frame video pipeline. Phases 0 and 1 are built: manifest, clock offset measured per pass by matching video motion to GPS speed (`condition/clock.py`; unverified gives no number and stops the run unless `--accept-unverified-sync`), chainage and 100 m sections, native-resolution frames every 10 m, contact sheets. No API calls yet. See `condition/README.md`.
 - Draft a manifest from a survey folder: `venv/bin/python -m condition ingest <clips_dir> <gpx>... --utc-offset-hours H --out DIR` (writes `ingest.json` and `survey.draft.yaml`; damaged or unrelated clips outside a pass are set aside).
 - Run: `venv/bin/python -m condition all survey.yaml`. Tests: `venv/bin/python -m pytest condition/tests`.
 - No silent fallbacks: a missing input or a failed call raises or is reported in the output (`Narrative unavailable: ...`, intervention code `NONE`). Never substitute a default condition, surface, IRI or narrative.

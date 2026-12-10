@@ -186,3 +186,17 @@ VEHICLE_SPEED_PAVED_KMH = 70
 LEGACY_VISION_MODEL = "claude-opus-4-6"
 NARRATIVE_MODEL = "claude-sonnet-5-5"
 NARRATIVE_UNAVAILABLE = "Narrative unavailable"
+
+
+# Clock sync (condition/clock.py): camera clock measured against GPS speed
+CLOCK_SAMPLE_HZ = 2.0            # motion samples per second of video, and the offset search step
+CLOCK_SEARCH_S = 120.0           # offsets searched: plus or minus this many seconds
+CLOCK_WINDOW_S = 120.0           # the pass is checked in pieces of about this length
+CLOCK_MIN_OVERLAP_S = 60.0       # video that must overlap GPS speed before any answer is given
+CLOCK_MIN_CORRELATION = 0.5      # rank correlation needed, for the whole pass and for a piece
+CLOCK_MIN_SPEED_SD_MPS = 1.0     # speed must vary at least this much to tell one offset from another
+CLOCK_AGREE_S = 1.5              # pieces must agree with the whole pass to within this
+CLOCK_MAX_GPS_GAP_S = 3.0        # GPS speed is not interpolated across a longer dropout
+CLOCK_MIN_PIECES = 3             # pieces that must give an answer (fewer if the pass is shorter)
+CLOCK_FLOW_PAIRS_PER_S = 10.0    # pairs of consecutive frames compared per second of video
+CLOCK_MOTION_WIDTH_PX = 320      # width of the small grey copy used to measure motion only

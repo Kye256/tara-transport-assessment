@@ -30,7 +30,7 @@ venv/bin/python -m condition all survey.yaml      # or: sync | reference | frame
 
 | Stage | What it does | Output in `out_dir` |
 |---|---|---|
-| `sync` | Places each clip on the GPS clock using `camera.utc_offset_hours`, then checks it by comparing when the picture is still with when the GPS says the vehicle stopped. Stops the run if they disagree by more than 2 s. | `sync.json` |
+| `sync` | Measures each pass's camera clock against the GPS clock by matching motion in the video to GPS speed, and records the offset. Stops the run when the offset cannot be verified. | `sync.json` |
 | `reference` | Builds the chainage line from the primary pass and cuts it into fixed sections. | `centreline.json`, `sections.geojson` |
 | `frames` | For every 10 m of road and every pass, keeps the sharpest of three frames at native resolution, plus the crop that will be rated. Road with no GPS or no video is listed, not filled in. | `frames/`, `views/`, `frames.csv`, `coverage.json` |
 | `sheets` | One overview image per section and pass for a person to check. Thumbnails are for viewing only. | `sheets/index.html` |
@@ -38,8 +38,10 @@ venv/bin/python -m condition all survey.yaml      # or: sync | reference | frame
 Rules the code enforces:
 
 - A rating view is a pixel slice of the original frame. It is never resized. A view over 2576 px on the long edge or 4784 visual tokens raises an error, because the API would downscale it.
-- A stop check of `unverified` means the clips contain under 20 s of standstill, so the clock could not be confirmed. Check `sheets/` against a known landmark before trusting chainage.
+- The clock offset in `sync.json` (`offset_s`, seconds to add to a clip's filename time to get GPS time) is applied when frames are cut. `frames` will not run without it.
+- A clock result of `unverified` carries no offset and a reason: speed too steady, video that does not follow the GPS speed, parts of the pass that disagree, or too little overlap. Check the clock by eye at a landmark, then rerun with `--accept-unverified-sync`. That choice is recorded in `sync.json` and no offset is applied to that pass.
+- Shrunk frames are used only to measure motion for the clock (`condition/clock.py`), never for rating.
 - Passes may share one clips folder. Each pass uses only the clips that overlap its GPX in time, so unrelated footage in the folder is ignored.
 - Clip names must contain the start time as `YYYYMMDD_HHMMSS` (underscores optional).
 
-Tests: `venv/bin/python -m pytest condition/tests` (synthetic GPX and video, about 3 s).
+Tests: `venv/bin/python -m pytest condition/tests` (synthetic GPX and video).
