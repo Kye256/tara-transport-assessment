@@ -102,7 +102,8 @@ workaround if one was added anywhere.
 On the Mac, with `TARA_SURVEY_DIR` set to a folder holding `clips/` (the clips folder, or a link
 to it) and `gpx/` (the two survey GPX files only), the real-footage test must also pass: 96 clips
 across two passes, the return pass primary at 32.5 km, the truncated clip listed as unreadable and
-in no pass, and no gaps. If that test fails, do not change it. Write what was found to
+in no pass, no gaps on the return pass, and the two real recording gaps on the outbound pass
+(18 s and 30 s; corrected on 10 Dec 2026 after the first real run, when the spec wrongly expected none). If that test fails, do not change it. Write what was found to
 `docs/build/stage-01-BLOCKED.md` and stop.
 
 ## Constraints

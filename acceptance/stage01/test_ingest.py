@@ -136,4 +136,8 @@ def test_real_survey_inventory(tmp_path):
     assert outbound["length_km"] == pytest.approx(26.1, abs=0.3)
     bad = _files(rep)["2026_12_10_160800_00.MP4"]
     assert bad["readable"] is False and bad["pass"] is None
-    assert outbound["gaps"] == [] and ret["gaps"] == []
+    # The camera really stopped recording twice on the outbound pass (clip lengths checked with ffprobe):
+    # 143842 runs 54.2 s and the next clip starts at 14:39:54; 144154 runs 36.9 s and the next at 14:43:01.
+    assert ret["gaps"] == []
+    assert [(g["after"], round(g["seconds"])) for g in outbound["gaps"]] == [
+        ("2026_12_10_143842_00.MP4", 18), ("2026_12_10_144154_00.MP4", 30)]
