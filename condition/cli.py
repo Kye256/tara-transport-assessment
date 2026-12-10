@@ -15,8 +15,8 @@ def run_sync(m: Manifest, skip_stop_check: bool = False) -> dict:
     """Stage 1: probe clips, place them on the GPS clock, verify against stops."""
     report = {"camera_utc_offset_hours": m.camera.utc_offset_hours, "passes": {}}
     for p in m.passes:
-        clips = sync.probe_clips(p.clips_dir, m.camera.utc_offset_hours)
         tps = parse_gpx_folder(str(p.gpx))
+        clips = sync.clips_for_pass(sync.probe_clips(p.clips_dir, m.camera.utc_offset_hours), tps)
         check = {"status": "skipped"} if skip_stop_check else sync.stop_check(clips, tps)
         report["passes"][p.id] = {"stop_check": check, "clips": sync.clips_report(clips)}
         print(f"[sync] {p.id}: {len(clips)} clips, {clips[0].width}x{clips[0].height}, stop check {check}")
@@ -47,8 +47,9 @@ def run_frames(m: Manifest) -> list[dict]:
     line = reference.load_centreline(m.out_dir / "centreline.json")
     rows = []
     for p in m.passes:
-        clips = sync.probe_clips(p.clips_dir, m.camera.utc_offset_hours)
-        targets = frames.passing_times(line, parse_gpx_folder(str(p.gpx)), m.frame_spacing_m, m.section_length_m)
+        tps = parse_gpx_folder(str(p.gpx))
+        clips = sync.clips_for_pass(sync.probe_clips(p.clips_dir, m.camera.utc_offset_hours), tps)
+        targets = frames.passing_times(line, tps, m.frame_spacing_m, m.section_length_m)
         rows += frames.extract_pass(p.id, clips, targets, m.camera.crop, m.out_dir, m.section_length_m, line, m.image_format)
     frames.write_frames_csv(rows, m.out_dir / "frames.csv")
     summary = frames.coverage_summary(rows, m.frame_spacing_m)

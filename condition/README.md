@@ -17,6 +17,7 @@ Rules the code enforces:
 
 - A rating view is a pixel slice of the original frame. It is never resized. A view over 2576 px on the long edge or 4784 visual tokens raises an error, because the API would downscale it.
 - A stop check of `unverified` means the clips contain under 20 s of standstill, so the clock could not be confirmed. Check `sheets/` against a known landmark before trusting chainage.
+- Passes may share one clips folder. Each pass uses only the clips that overlap its GPX in time, so unrelated footage in the folder is ignored.
 - Clip names must contain the start time as `YYYYMMDD_HHMMSS` (underscores optional).
 
 Tests: `venv/bin/python -m pytest condition/tests` (synthetic GPX and video, about 3 s).

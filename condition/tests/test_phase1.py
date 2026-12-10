@@ -57,6 +57,28 @@ def test_stop_check_verifies_good_clock_and_catches_bad(survey, tmp_path):
     # Wrong time zone in the manifest: the video is nowhere near the GPX, which is an error, not a guess.
     with pytest.raises(sync.SyncError, match="utc_offset_hours"):
         sync.stop_check(sync.probe_clips(p.clips_dir, 3), tps)
+    with pytest.raises(sync.SyncError, match="utc_offset_hours"):
+        sync.clips_for_pass(sync.probe_clips(p.clips_dir, 3), tps)
+
+
+def test_passes_can_share_one_clips_folder(survey, tmp_path):
+    root = survey.parent
+    both = tmp_path / "both"
+    both.mkdir()
+    for d in ("clips_return", "clips_outbound"):
+        for f in (root / d).iterdir():
+            shutil.copy(f, both / f.name)
+    d = yaml.safe_load(survey.read_text())
+    for ps in d["passes"]:
+        ps["clips_dir"], ps["gpx"] = str(both), str(root / ps["gpx"])
+    d["out_dir"] = str(tmp_path / "out")
+    p = tmp_path / "survey.yaml"
+    p.write_text(yaml.safe_dump(d))
+    assert cli.main(["all", str(p)]) == 0
+    cov = json.load(open(tmp_path / "out" / "coverage.json"))
+    assert cov["return"]["ok"] == 50 and cov["outbound"]["ok"] == 39
+    rep = json.load(open(tmp_path / "out" / "sync.json"))["passes"]
+    assert all(len(v["clips"]) == 1 and v["stop_check"]["status"] == "verified" for v in rep.values())
 
 
 def test_views_never_resample_and_enforce_budget():

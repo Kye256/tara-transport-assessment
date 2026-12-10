@@ -12,23 +12,23 @@ chainage_origin:                   # REQUIRED. Where chainage 0+000 is (the Namu
   lon:
 
 camera:
-  utc_offset_hours: 8              # REQUIRED. Zone the camera clock was set to when it named the clips.
-  crop:                            # Needed only if frames are larger than 2576 px on the long edge.
-    x: 632                         # A crop is cut out at native resolution, never resized.
-    y: 704                         # Largest crop the API takes untouched is 2576 x 1456.
-    width: 2576
-    height: 1456
+  utc_offset_hours: 3              # REQUIRED. Zone of the time in the clip FILENAMES (EAT = 3).
+  # crop:                          # Needed only if frames are larger than 2576 px on the long edge.
+  #   x: 632                       # A crop is cut out at native resolution, never resized.
+  #   y: 704                       # Largest crop the API takes untouched is 2576 x 1456.
+  #   width: 2576
+  #   height: 1456
 
-passes:
+passes:                            # Passes may share one clips folder; clips are matched by GPX time.
   - id: return                     # The full 32.5 km run. Its GPS track defines the chainage.
-    clips_dir: video/return
-    gpx: gpx/return.gpx
+    clips_dir: norm
+    gpx: "../videos/myTracks/2026-12-10 15_14_49.gpx"
     primary: true
   - id: outbound                   # The 26 km check run. Rated on the same sections.
-    clips_dir: video/outbound
-    gpx: gpx/outbound.gpx
+    clips_dir: norm
+    gpx: "../videos/myTracks/2026-12-10 14_32_43.gpx"
 
-out_dir: out/namungoona-kakiri
+out_dir: out
 section_length_m: 100              # Rating unit. Longer reporting segments are built from these.
 frame_spacing_m: 10                # One frame per 10 m of road.
 image_format: jpg                  # jpg (quality 95) or png (lossless, about 5 times larger)

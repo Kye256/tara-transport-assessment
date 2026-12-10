@@ -70,6 +70,24 @@ def probe_clips(clips_dir: Path, utc_offset_hours: float) -> list[Clip]:
     return sorted(clips, key=lambda c: c.start_utc)
 
 
+def clips_for_pass(clips: list[Clip], trackpoints: list[dict]) -> list[Clip]:
+    """Clips that overlap this pass's GPS track in time.
+
+    Lets several passes, and unrelated footage, share one clips folder. Raises
+    SyncError if nothing overlaps, which usually means a wrong clock offset.
+    """
+    times = [tp["time"].timestamp() for tp in trackpoints if tp.get("time") is not None]
+    if not times:
+        raise SyncError("sync: GPX has no timed trackpoints")
+    t0, t1 = min(times), max(times)
+    keep = [c for c in clips if c.end_utc > t0 and c.start_utc < t1]
+    if not keep:
+        raise SyncError(
+            "sync: no clip overlaps the GPX time range. Check camera.utc_offset_hours in the manifest."
+        )
+    return keep
+
+
 def gps_speed_series(trackpoints: list[dict]) -> tuple[np.ndarray, np.ndarray]:
     """Epoch times and speeds (m/s) between consecutive timed trackpoints."""
     tps = [tp for tp in trackpoints if tp.get("time") is not None]
