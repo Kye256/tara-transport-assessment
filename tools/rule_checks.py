@@ -7,6 +7,7 @@ Each check takes the repository root and returns a list of violations as
 from __future__ import annotations
 
 import ast
+import re
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -85,4 +86,33 @@ def check_sealed_path(root: Path) -> list[str]:
     return found
 
 
-ALL_CHECKS = (check_native_resolution, check_no_fallbacks, check_sealed_path)
+SECRET_ASSIGNMENT = re.compile(r"(?:SECRET_ACCESS_KEY|ACCESS_KEY_ID)[\"']?\s*[=:]\s*[\"']?[A-Za-z0-9/+]{16,}")
+SECRET_SKIP_DIRS = frozenset({"venv", ".venv", ".git", "node_modules", "__pycache__"})
+SECRET_MAX_BYTES = 1_000_000
+
+
+def check_no_secrets(root: Path) -> list[str]:
+    """Report lines in any text file that give an access key name a literal value.
+
+    Looks for a name ending in SECRET_ACCESS_KEY or ACCESS_KEY_ID followed by 16 or
+    more key characters. The report gives the place and never repeats the value.
+    """
+    root = Path(root)
+    found = []
+    for path in sorted(root.rglob("*")):
+        if SECRET_SKIP_DIRS.intersection(path.relative_to(root).parts) or not path.is_file():
+            continue
+        if path.stat().st_size > SECRET_MAX_BYTES:
+            continue
+        try:
+            lines = path.read_text().splitlines()
+        except (UnicodeDecodeError, OSError):
+            continue  # not text, or not readable: nothing to scan
+        for number, line in enumerate(lines, 1):
+            if SECRET_ASSIGNMENT.search(line):
+                found.append(f"{_rel(root, path)}:{number}: an access key appears to be written here; "
+                             "keys belong in the environment, never in a file")
+    return found
+
+
+ALL_CHECKS = (check_native_resolution, check_no_fallbacks, check_sealed_path, check_no_secrets)
