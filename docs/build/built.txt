@@ -1,0 +1,5 @@
+# Stages whose build is merged to main, one number a line.
+# A build adds its own number here as its last step. make verify runs these plus the stage asked for.
+0
+1
+13

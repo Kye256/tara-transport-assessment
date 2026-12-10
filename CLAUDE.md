@@ -62,12 +62,13 @@ Kasangati-Matugga road, Wakiso District, Uganda (part of Kira-Kasangati-Matugga 
 ## Condition engine v2 (`condition/`)
 - Section-based replacement for the per-frame video pipeline. Phases 0 and 1 are built: manifest, clock sync with stop check, chainage and 100 m sections, native-resolution frames every 10 m, contact sheets. No API calls yet. See `condition/README.md`.
 - Draft a manifest from a survey folder: `venv/bin/python -m condition ingest <clips_dir> <gpx>... --utc-offset-hours H --out DIR` (writes `ingest.json` and `survey.draft.yaml`; damaged or unrelated clips outside a pass are set aside).
+- Survey store (`condition/store.py`): `venv/bin/python -m condition store push|pull` keeps a verified copy of a survey in a private Cloudflare R2 bucket. Settings come only from `TARA_STORE_*` environment variables. Push is a dry run unless `--execute`.
 - Run: `venv/bin/python -m condition all survey.yaml`. Tests: `venv/bin/python -m pytest condition/tests`.
 - No silent fallbacks: a missing input or a failed call raises or is reported in the output (`Narrative unavailable: ...`, intervention code `NONE`). Never substitute a default condition, surface, IRI or narrative.
 - Model IDs live in `config/parameters.py` (`LEGACY_VISION_MODEL`, `NARRATIVE_MODEL`).
 
 ## Standing rules
-These hold for all work in this repository. `tools/rule_checks.py` checks rules 1 to 3 by script.
+These hold for all work in this repository. `tools/rule_checks.py` checks rules 1 to 3 and 9 by script.
 
 1. Road condition is never assessed from a resized image. Rating images are written and sent at native resolution: a whole frame or a pixel slice of one.
 2. No silent fallbacks. A missing input or a failed call raises an error or is reported as missing. Never substitute a default condition, surface, IRI or narrative.
@@ -75,8 +76,10 @@ These hold for all work in this repository. `tools/rule_checks.py` checks rules 
 4. Prompts, thresholds and formulas are tuned on calibration data only.
 5. Every command that can call a paid API takes a US dollar cap and defaults to a dry run.
 6. Every output row records the model, prompt version, method version and the hashes of the images it used.
-7. A build stage is done when `make verify STAGE=N` prints `STAGE N PASS`. Files under `acceptance/` and the stage briefs in `docs/build/` are never changed on a `build/` branch; see `docs/build/README.md`.
+7. A build stage is done when `make verify STAGE=N` prints `STAGE N PASS`. Stages already built are listed in `docs/build/built.txt`; a build adds its own number as its last step. Files under `acceptance/` and the stage briefs in `docs/build/` are never changed on a `build/` branch; see `docs/build/README.md`.
 8. Surface type and other inventory facts come from the survey manifest, not from a model.
+9. Access keys are never written to a file in this repository. They come from the environment. `tools/rule_checks.py` checks this.
+10. The engineer's survey is never uploaded to the store. Only files that `ingest.json` lists are sent.
 
 ## Conventions
 - Python 3.11+

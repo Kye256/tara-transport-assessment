@@ -69,9 +69,13 @@ def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == "ingest":
         return ingest.main(argv[1:])
+    if argv and argv[0] == "store":
+        from condition import store  # needs boto3; the other stages do not
+        return store.main(argv[1:])
     ap = argparse.ArgumentParser(prog="python -m condition", description=__doc__,
                                  epilog="To inventory a survey folder and draft a manifest: "
-                                        "python -m condition ingest --help")
+                                        "python -m condition ingest --help. "
+                                        "To send a survey to the store or fetch one: python -m condition store --help")
     ap.add_argument("stage", choices=["sync", "reference", "frames", "sheets", "all"])
     ap.add_argument("manifest", help="path to survey.yaml")
     ap.add_argument("--skip-stop-check", action="store_true",

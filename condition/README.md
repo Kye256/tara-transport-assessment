@@ -22,6 +22,34 @@ Passes can share one clips folder, and unrelated or damaged clips can stay in it
 when an unreadable clip lies inside a pass, or when no clip overlaps any GPX file (usually a wrong
 clock offset).
 
+## Keep a verified copy in the store
+
+A survey's clips and GPX files can be kept in a private Cloudflare R2 bucket, so a cloud session can
+work on real footage without the machine the clips came from.
+
+```
+venv/bin/python -m condition store push <dir>/ingest.json --clips-dir <clips_dir> --survey-id <id>            # dry run
+venv/bin/python -m condition store push <dir>/ingest.json --clips-dir <clips_dir> --survey-id <id> --execute  # send
+venv/bin/python -m condition store pull <id> --to <folder>
+```
+
+- Settings come from four environment variables and nowhere else: `TARA_STORE_ENDPOINT`
+  (`https://<account id>.r2.cloudflarestorage.com`), `TARA_STORE_BUCKET`, `TARA_STORE_ACCESS_KEY_ID`,
+  `TARA_STORE_SECRET_ACCESS_KEY`. Use a read and write key to push and a read-only key to pull. Keys
+  are never written to a file in this repository; `tools/rule_checks.py` fails the build if one is.
+- `push` sends only the clips that `ingest.json` assigns to a pass, and the GPX files. `--also NAME`
+  adds one more file that `ingest.json` lists. Nothing else in the folder can be sent.
+- Each upload carries a checksum the server verifies. The manifest (`store-manifest.json`: name,
+  size and SHA-256 of every file) is written last, so an interrupted push leaves no manifest and a
+  rerun sends only what is missing. A survey id is never overwritten with different files.
+- `pull` checks every file's size and SHA-256 against the manifest before putting it in place, skips
+  files already present and correct, and fails naming the file on any mismatch.
+- With the four variables and `TARA_STORE_SURVEY_ID` set, and `TARA_SURVEY_DIR` unset, the
+  real-footage tests pull the survey themselves into `TARA_STORE_CACHE` (default
+  `~/.cache/tara-surveys`).
+- Not yet confirmed against a real bucket: this was built and tested against a stand-in. If R2
+  refuses an upload, the fix belongs in `client_from_env` and is recorded here.
+
 ## Then run the stages
 
 ```

@@ -10,7 +10,8 @@ is in the project doc "TARA dashcam condition system: design and staged /goal bu
 2. **Build.** On a fresh `build/stage-NN` branch from `main`, in Claude Code in auto mode, run the
    goal command printed at the end of the brief. One stage per session.
 3. **Proof.** The goal ends when `make verify STAGE=N` prints `STAGE N PASS`. That command runs the
-   unit tests, the rule checks, and the acceptance tests of this and every earlier stage, and it
+   unit tests, the rule checks, and the acceptance tests of this stage and of every stage already
+   built (listed in `docs/build/built.txt`, to which a build adds its own number last), and it
    fails if a build branch has changed anything under `acceptance/` or any `docs/build/stage-*.md`.
 4. **Review.** The build branch becomes a pull request. CI runs the same command.
 5. **Gate.** Where the plan names a gate, a person answers it in `docs/build/gate-<X>.md` before

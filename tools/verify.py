@@ -1,7 +1,8 @@
 """Prove that a build stage is finished: ``python tools/verify.py --stage N``.
 
 Runs the frozen-file check (on build branches), the rule checks, the unit tests
-and the acceptance tests of stage 0 to N. The last line of output is
+and the acceptance tests of stage N and of every stage already built
+(``docs/build/built.txt``). The last line of output is
 ``STAGE N PASS`` or ``STAGE N FAIL``.
 """
 
@@ -22,6 +23,7 @@ from tools import rule_checks  # noqa: E402
 
 FROZEN_DIRS = ("acceptance", "docs/build")
 UNIT_TESTS = "condition/tests"
+BUILT_LIST = "docs/build/built.txt"
 
 
 def frozen_check_applies(branch: str) -> bool:
@@ -57,6 +59,27 @@ def frozen_violations(root: Path, base: str) -> list[str]:
     return sorted({rel for rel in changed + untracked if _is_frozen(rel)})
 
 
+def built_stages(root: Path) -> set[int] | None:
+    """Stage numbers listed in docs/build/built.txt, or None when the file does not exist."""
+    path = Path(root) / BUILT_LIST
+    if not path.is_file():
+        return None
+    return {int(line) for line in (raw.strip() for raw in path.read_text().splitlines()) if line.isdigit()}
+
+
+def test_dirs(root: Path, stage: int) -> list[str]:
+    """The test folders for a stage: unit tests, then acceptance folders in numeric order.
+
+    With a built list, those are the stages already built plus the stage asked
+    for, so a stage can be built out of numeric order. Without one, every stage
+    from 0 up to the stage asked for.
+    """
+    built = built_stages(root)
+    stages = set(range(stage + 1)) if built is None else built | {stage}
+    return [UNIT_TESTS] + [f"acceptance/stage{n:02d}" for n in sorted(stages)
+                           if (Path(root) / "acceptance" / f"stage{n:02d}").is_dir()]
+
+
 def current_branch(root: Path) -> str:
     """The branch being verified: the pull request's head in CI, otherwise the checked-out branch."""
     return os.environ.get("GITHUB_HEAD_REF") or _git_lines(root, "rev-parse", "--abbrev-ref", "HEAD")[0]
@@ -84,14 +107,13 @@ def main(argv: list[str] | None = None) -> int:
     for check in rule_checks.ALL_CHECKS:
         problems += check(ROOT)
 
-    test_dirs = [UNIT_TESTS] + [f"acceptance/stage{n:02d}" for n in range(stage + 1)
-                                if (ROOT / "acceptance" / f"stage{n:02d}").is_dir()]
+    dirs = test_dirs(ROOT, stage)
     sys.stdout.flush()
     tests = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--import-mode=importlib", *test_dirs],
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--import-mode=importlib", *dirs],
         cwd=ROOT)
     if tests.returncode != 0:
-        problems.append(f"pytest exited {tests.returncode} over {' '.join(test_dirs)}")
+        problems.append(f"pytest exited {tests.returncode} over {' '.join(dirs)}")
 
     for problem in problems:
         print(f"FAIL: {problem}")
