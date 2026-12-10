@@ -63,3 +63,6 @@ untitled folder/
 
 # Condition engine outputs (frames, views, contact sheets)
 out/
+
+# Stage briefs for the staged build (the Python rule above ignores every build/ folder)
+!docs/build/
