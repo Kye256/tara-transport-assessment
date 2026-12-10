@@ -44,12 +44,15 @@ def _git_lines(root: Path, *args: str) -> list[str]:
 
 
 def frozen_violations(root: Path, base: str) -> list[str]:
-    """Frozen files that differ between the git ref ``base`` and the working tree.
+    """Frozen files this branch changed since it left the git ref ``base``.
 
+    The working tree is compared with the merge-base of ``base`` and HEAD, so a
+    spec merged to ``base`` later does not count against an older build branch.
     Changed, deleted, committed and untracked files all count. Returns sorted
     paths relative to the root.
     """
-    changed = _git_lines(root, "diff", "--name-only", base, "--", *FROZEN_DIRS)
+    fork = _git_lines(root, "merge-base", base, "HEAD")[0]
+    changed = _git_lines(root, "diff", "--name-only", fork, "--", *FROZEN_DIRS)
     untracked = _git_lines(root, "ls-files", "--others", "--exclude-standard", "--", *FROZEN_DIRS)
     return sorted({rel for rel in changed + untracked if _is_frozen(rel)})
 
