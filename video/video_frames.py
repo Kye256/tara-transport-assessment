@@ -93,6 +93,7 @@ def _extract_from_single_file(
                 frame_data = {
                     "frame_index": global_idx,
                     "timestamp_sec": cumulative_ts,
+                    "clip_time_sec": local_ts,  # seconds from this clip's own start
                     "image_path": image_path,
                     "image_base64": image_base64,
                     "clip_filename": os.path.basename(video_path),
