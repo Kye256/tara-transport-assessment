@@ -65,6 +65,18 @@ Kasangati-Matugga road, Wakiso District, Uganda (part of Kira-Kasangati-Matugga 
 - No silent fallbacks: a missing input or a failed call raises or is reported in the output (`Narrative unavailable: ...`, intervention code `NONE`). Never substitute a default condition, surface, IRI or narrative.
 - Model IDs live in `config/parameters.py` (`LEGACY_VISION_MODEL`, `NARRATIVE_MODEL`).
 
+## Standing rules
+These hold for all work in this repository. `tools/rule_checks.py` checks rules 1 to 3 by script.
+
+1. Road condition is never assessed from a resized image. Rating images are written and sent at native resolution: a whole frame or a pixel slice of one.
+2. No silent fallbacks. A missing input or a failed call raises an error or is reported as missing. Never substitute a default condition, surface, IRI or narrative.
+3. The engineer's survey is sealed. Its location is read from `TARA_SEALED_SURVEY`, only by `condition/validation/sealed.py`, and only for the one-time scoring run. Do not read, request or tune against it.
+4. Prompts, thresholds and formulas are tuned on calibration data only.
+5. Every command that can call a paid API takes a US dollar cap and defaults to a dry run.
+6. Every output row records the model, prompt version, method version and the hashes of the images it used.
+7. A build stage is done when `make verify STAGE=N` prints `STAGE N PASS`. Files under `acceptance/` and the stage briefs in `docs/build/` are never changed on a `build/` branch; see `docs/build/README.md`.
+8. Surface type and other inventory facts come from the survey manifest, not from a model.
+
 ## Conventions
 - Python 3.11+
 - Type hints on all functions
@@ -73,5 +85,5 @@ Kasangati-Matugga road, Wakiso District, Uganda (part of Kira-Kasangati-Matugga 
 - All costs in USD, distances in km
 - Economic parameters: EOCK 12%, FEP 7.5%, NTP 1%
 - Road condition must never be assessed from downscaled images. Send dashcam frames (or carriageway crops) at native resolution; current Claude models accept up to 2576 px long edge / 4784 visual tokens, so a full 1920x1080 frame fits as-is (~2,700 tokens). Surface type comes from the road inventory, not per-frame vision.
-- Python venv: `venv/bin/python` (create with `python3 -m venv venv && venv/bin/pip install -r requirements.txt`)
+- Python venv: `venv/bin/python` (create with `python3 -m venv venv && venv/bin/pip install -r requirements.txt -r requirements-dev.txt`; the second file holds test tools)
 - Run with: `venv/bin/python app.py` (port 8050)
