@@ -59,6 +59,12 @@ Kasangati-Matugga road, Wakiso District, Uganda (part of Kira-Kasangati-Matugga 
 - Size guards: 500MB total, 50MB/clip, 30 clip max; catches MemoryError/OverflowError
 - Test: `venv/bin/python -m video.test_pipeline` (runs mock pipeline on demo data, validates 12 checks)
 
+## Condition engine v2 (`condition/`)
+- Section-based replacement for the per-frame video pipeline. Phases 0 and 1 are built: manifest, clock sync with stop check, chainage and 100 m sections, native-resolution frames every 10 m, contact sheets. No API calls yet. See `condition/README.md`.
+- Run: `venv/bin/python -m condition all survey.yaml`. Tests: `venv/bin/python -m pytest condition/tests`.
+- No silent fallbacks: a missing input or a failed call raises or is reported in the output (`Narrative unavailable: ...`, intervention code `NONE`). Never substitute a default condition, surface, IRI or narrative.
+- Model IDs live in `config/parameters.py` (`LEGACY_VISION_MODEL`, `NARRATIVE_MODEL`).
+
 ## Conventions
 - Python 3.11+
 - Type hints on all functions

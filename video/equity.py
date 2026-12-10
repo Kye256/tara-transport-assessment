@@ -5,11 +5,14 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from config.parameters import NARRATIVE_MODEL, NARRATIVE_UNAVAILABLE
+from video.video_map import narrative_text
+
 
 def generate_equity_narrative(
     sections_data: list[dict[str, Any]],
     anthropic_client,
-    model: str = "claude-sonnet-4-5-20250929",
+    model: str = NARRATIVE_MODEL,
 ) -> str:
     """Generate an equity impact narrative from section-level camera observations.
 
@@ -20,7 +23,9 @@ def generate_equity_narrative(
         model: Claude model to use for generation.
 
     Returns:
-        Narrative string for the equity panel.
+        Narrative string for the equity panel. If there are no observations or
+        the call fails, a line starting with NARRATIVE_UNAVAILABLE and the
+        reason; never template text in place of a model-written narrative.
     """
     # Build readable section summaries for the prompt
     section_summaries = []
@@ -46,7 +51,7 @@ def generate_equity_narrative(
         })
 
     if not section_summaries:
-        return generate_equity_narrative_mock(sections_data)
+        return f"{NARRATIVE_UNAVAILABLE}: no roadside observations were recorded for any section"
 
     sections_json = json.dumps(section_summaries, indent=2)
 
@@ -68,13 +73,13 @@ CAMERA OBSERVATIONS BY SECTION:
     try:
         response = anthropic_client.messages.create(
             model=model,
-            max_tokens=800,
+            max_tokens=3000,
             messages=[{"role": "user", "content": prompt}],
         )
-        return response.content[0].text.strip()
+        return narrative_text(response)
     except Exception as e:
         print(f"  Equity narrative generation error: {e}")
-        return generate_equity_narrative_mock(sections_data)
+        return f"{NARRATIVE_UNAVAILABLE}: {e}"
 
 
 def generate_equity_narrative_mock(sections_data: list[dict[str, Any]]) -> str:

@@ -1,5 +1,6 @@
 """Claude Vision road condition assessment."""
 
+from config.parameters import LEGACY_VISION_MODEL
 import base64
 import json
 import random
@@ -43,7 +44,7 @@ DEFAULT_ASSESSMENT = {
 }
 
 
-def assess_frame(image_base64: str, anthropic_client, model: str = "claude-opus-4-6") -> dict:
+def assess_frame(image_base64: str, anthropic_client, model: str = LEGACY_VISION_MODEL) -> dict:
     """Send one frame to Claude Vision, get condition assessment."""
     for attempt in range(2):
         try:
@@ -181,7 +182,7 @@ def assess_road(
     max_frames: int = None,
     delay: float = 1.0,
     use_mock: bool = False,
-    model: str = "claude-opus-4-6",
+    model: str = LEGACY_VISION_MODEL,
 ) -> dict:
     """Assess all (or sampled) frames. Returns results dict with frames and summary."""
     frames = list(frames_with_gps)
