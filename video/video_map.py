@@ -1,5 +1,6 @@
 """Map output and condition narrative generation."""
 
+from config.parameters import NARRATIVE_MODEL, NARRATIVE_UNAVAILABLE
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
@@ -597,8 +598,12 @@ def build_condition_summary_panel(summary: dict, total_distance_km: float = 0.0)
     }
 
 
-def generate_condition_narrative(summary: dict, anthropic_client, model: str = "claude-sonnet-4-5-20250929") -> str:
-    """Send summary stats to Claude, get a 2-3 paragraph condition narrative."""
+def generate_condition_narrative(summary: dict, anthropic_client, model: str = NARRATIVE_MODEL) -> str:
+    """Send summary stats to Claude, get a 2-3 paragraph condition narrative.
+
+    If the call fails, returns a line starting with NARRATIVE_UNAVAILABLE and the
+    reason. It never substitutes template text for a model-written narrative.
+    """
     prompt = f"""You are a road engineer writing a condition assessment for a road appraisal report.
 
 Based on this dashcam analysis data, write a 2-3 paragraph professional road condition narrative suitable for inclusion in an investment appraisal report.
@@ -616,13 +621,25 @@ Write in third person, past tense. Be specific about the data. Do not use markdo
     try:
         response = anthropic_client.messages.create(
             model=model,
-            max_tokens=500,
+            max_tokens=2000,
             messages=[{"role": "user", "content": prompt}],
         )
-        return response.content[0].text.strip()
+        return narrative_text(response)
     except Exception as e:
         print(f"  Narrative generation error: {e}")
-        return generate_condition_narrative_mock(summary)
+        return f"{NARRATIVE_UNAVAILABLE}: {e}"
+
+
+def narrative_text(response) -> str:
+    """Text of a Messages API response, skipping thinking blocks.
+
+    Raises:
+        RuntimeError: if the model declined or returned no text.
+    """
+    text = "".join(b.text for b in response.content if getattr(b, "type", "") == "text").strip()
+    if getattr(response, "stop_reason", None) == "refusal" or not text:
+        raise RuntimeError(f"model returned no text (stop_reason={getattr(response, 'stop_reason', None)})")
+    return text
 
 
 def generate_condition_narrative_mock(summary: dict) -> str:

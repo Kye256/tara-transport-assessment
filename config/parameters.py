@@ -178,3 +178,11 @@ WALKING_SPEED_KMH = 4.5
 CYCLING_SPEED_KMH = 15
 VEHICLE_SPEED_GRAVEL_KMH = 40
 VEHICLE_SPEED_PAVED_KMH = 70
+
+
+# Claude models
+# The per-frame assessor in video/vision_assess.py is the hackathon pipeline and is
+# replaced by the condition/ package. Narratives use the current Sonnet.
+LEGACY_VISION_MODEL = "claude-opus-4-6"
+NARRATIVE_MODEL = "claude-sonnet-5-5"
+NARRATIVE_UNAVAILABLE = "Narrative unavailable"

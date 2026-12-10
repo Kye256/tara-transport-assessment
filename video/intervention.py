@@ -15,6 +15,13 @@ from typing import Any
 # ---------------------------------------------------------------------------
 
 INTERVENTIONS: dict[str, dict[str, Any]] = {
+    "NONE": {
+        "code": "NONE",
+        "name": "No recommendation (surface type unknown)",
+        "cost_per_km": 0,
+        "design_life": 0,
+        "maintenance_per_km_yr": 0,
+    },
     "REG": {
         "code": "REG",
         "name": "Regravelling",
@@ -110,8 +117,8 @@ _REASONING_PAVED: dict[str, str] = {
 }
 
 _REASONING_UNKNOWN = (
-    "Surface type is unknown; DBST upgrade is recommended as a safe default "
-    "to ensure all-weather passability."
+    "Surface type is unknown, so no intervention is recommended and no cost is "
+    "counted for this section. Set the surface type from the road inventory."
 )
 
 # ---------------------------------------------------------------------------
@@ -125,7 +132,7 @@ _ALTERNATIVES_PAVED: dict[str, list[str]] = {
     "poor": ["AC", "PM"],
     "bad": ["AC", "PM"],
 }
-_ALTERNATIVES_UNKNOWN: list[str] = ["AC", "REG"]
+_ALTERNATIVES_UNKNOWN: list[str] = []
 
 
 # ---------------------------------------------------------------------------
@@ -202,8 +209,8 @@ def recommend_intervention(section: dict[str, Any]) -> dict[str, Any]:
         alternatives = list(_ALTERNATIVES_PAVED.get(condition, _ALTERNATIVES_PAVED["fair"]))
 
     else:
-        # Unknown surface type
-        code = "DBST"
+        # Unknown surface type: say so, never cost a guess
+        code = "NONE"
         reasoning = _REASONING_UNKNOWN
         alternatives = list(_ALTERNATIVES_UNKNOWN)
 

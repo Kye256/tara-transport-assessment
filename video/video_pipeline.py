@@ -7,6 +7,7 @@ import os
 import time
 from datetime import datetime
 
+from config.parameters import LEGACY_VISION_MODEL, NARRATIVE_MODEL, NARRATIVE_UNAVAILABLE
 from video.video_frames import extract_frames, extract_start_time_from_filename
 from video.gps_utils import parse_gpx_folder, match_frames_to_gps, haversine
 from video.vision_assess import assess_road
@@ -162,7 +163,9 @@ def run_pipeline(
                 # Backfill equity_narrative for caches from before equity integration
                 if "equity_narrative" not in cached_result:
                     section_features = cached_result.get("geojson", {}).get("features", [])
-                    cached_result["equity_narrative"] = generate_equity_narrative_mock(section_features)
+                    cached_result["equity_narrative"] = (
+                        f"{NARRATIVE_UNAVAILABLE}: this cached run predates the equity narrative"
+                    )
                 sections_count = cached_result.get("metadata", {}).get("sections_count", "?")
                 progress(7, f"Loaded from cache — {sections_count} sections")
                 return cached_result
@@ -385,7 +388,7 @@ def run_pipeline(
             print("  \u2192 Equity narrative generated")
         except Exception as e:
             print(f"  Equity narrative generation failed: {e}")
-            equity_narrative = generate_equity_narrative_mock(section_features)
+            equity_narrative = f"{NARRATIVE_UNAVAILABLE}: {e}"
 
         # Save outputs
         output_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "output")
@@ -437,7 +440,8 @@ def run_pipeline(
                 "total_distance_km": round(total_dist_km, 2),
                 "sections_count": n_sections_final,
                 "processing_time_seconds": round(elapsed, 1),
-                "model_used": "claude-opus-4-6",
+                "model_used": "mock" if use_mock else LEGACY_VISION_MODEL,
+                "narrative_model": "mock" if use_mock else NARRATIVE_MODEL,
                 "gpx_trackpoints": len(trackpoints),
                 "timestamp": datetime.now().isoformat(),
             },

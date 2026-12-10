@@ -37,4 +37,5 @@ python-docx==1.2.0
 
 # Utilities
 python-dotenv==1.2.1
+PyYAML==6.0.4
 Pillow==12.1.1

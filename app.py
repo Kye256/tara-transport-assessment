@@ -1281,7 +1281,19 @@ def run_video_pipeline(n_clicks, force_reanalyse, video_path_input, gpx_path_inp
         ])
 
         # --- Bridge to condition-store format ---
-        avg_iri = summary.get("average_iri", 11.0)
+        # No defaults here: a missing value must stop the hand-off, not become gravel / poor / IRI 11.
+        missing = [k for k in ("average_iri", "dominant_surface", "dominant_condition")
+                   if summary.get(k) in (None, "", "unknown")]
+        if missing:
+            return (
+                dbc.Alert([
+                    html.Strong("Condition result incomplete: "),
+                    f"the video analysis returned no value for {', '.join(missing)}. "
+                    "Nothing was passed to the appraisal. Enter the condition manually or rerun the analysis.",
+                ], color="danger"),
+                no_update, no_update, no_update, no_update, no_update, no_update,
+            )
+        avg_iri = summary["average_iri"]
 
         # Build report-ready sections from geojson features + interventions
         intervention_sections = result.get("interventions", {}).get("sections", [])
@@ -1304,8 +1316,8 @@ def run_video_pipeline(n_clicks, force_reanalyse, video_path_input, gpx_path_inp
 
         condition_data = {
             "source": "video_pipeline",
-            "surface_type": summary.get("dominant_surface", "gravel"),
-            "condition_rating": summary.get("dominant_condition", "poor"),
+            "surface_type": summary["dominant_surface"],
+            "condition_rating": summary["dominant_condition"],
             "iri": avg_iri,
             "overall_condition": _iri_to_score(avg_iri),
             "defects": distress_list,
