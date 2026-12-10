@@ -50,6 +50,29 @@ venv/bin/python -m condition store pull <id> --to <folder>
 - Not yet confirmed against a real bucket: this was built and tested against a stand-in. If R2
   refuses an upload, the fix belongs in `client_from_env` and is recorded here.
 
+### Copy a survey from Google Drive into the store
+
+When the clips are already in a Google Drive folder, a cloud session can copy them to the store so
+they are not uploaded from the original machine a second time.
+
+```
+venv/bin/python -m condition.drive_copy <drive folder id> --survey-id <id>            # dry run
+venv/bin/python -m condition.drive_copy <drive folder id> --survey-id <id> --execute  # copy
+```
+
+- The Drive folder must also hold `ingest.json` and `checksums.sha256`, both made on the machine
+  the clips came from (`shasum -a 256 *.MP4 *.gpx > checksums.sha256`). Without the checksum list
+  nothing is copied: it is the only proof that a file reached Drive unchanged.
+- Only files that `ingest.json` lists are read. Each download is checked against the checksum list
+  before it is accepted, and the verified copies go through the same `store push` as any other.
+- The dry run downloads only the two small text files, compares Drive's own checksums with the
+  list, and prints what would be copied.
+- Drive access comes from the environment: `TARA_DRIVE_SERVICE_ACCOUNT_JSON` (a service account
+  the folder is shared with as Viewer, which can read that folder only) or
+  `TARA_DRIVE_ACCESS_TOKEN` (a short-lived token with the `drive.readonly` scope). The store
+  variables must hold a key that can write.
+- Not yet confirmed against real Drive or a real bucket: built and tested against stand-ins.
+
 ## Then run the stages
 
 ```
