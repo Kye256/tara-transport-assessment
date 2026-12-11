@@ -1,6 +1,6 @@
 # condition: section-based condition engine (v2)
 
-Phases 0 and 1, and the rating method (stage 5). No API calls happen here yet.
+Phases 0 and 1, the rating method (stage 5) and the rater (stage 6). The rater is the only part that can call the API, and only with `--execute` and a US dollar cap.
 
 ## Start with ingest
 
@@ -115,5 +115,21 @@ What a rating is, as data. No model is called here.
 - An answer gives, per frame, how much road it shows (`clear`, `partly_hidden`, `mostly_hidden`, `not_visible`, with `hidden_by`), and per distress asked `present` (degree 1 to 5, the frames it is seen in, a count where asked), `absent`, or `not_assessable` with a reason. Not being able to tell is not absence.
 - `condition.rating`: `section_rating()` turns one answer into quantities for a 100 m section. Each frame stands for `spacing_m` of road; assessed length is the frames that show the road times the spacing; affected length is the frames a distress is seen in times the spacing; extent (TMH9 Table A.2) is a share of the assessed length. `merge_sections()` adds lengths and counts over the sections of one pass, model, prompt and method and works out extent again from the sums, so an isolated severe defect is not averaged away. `vci()` is the ReCAP Visual Condition Index; from a dashcam it is partial (rated items only), labelled so and given no category. `is_index()` follows MoWT 2004 Figure 3.1, but `is_from_segment()` reports `not_derived` with the method file's reason (deformation and rutting are graded by depth, which stills cannot measure). `iri_band()` is `unavailable` until a formula is fitted on calibration data, and is only ever a labelled visual estimate. `export_rows()` gives one row per distress of the method; those a dashcam cannot show are `not_surveyed`, never sound.
 - Every row carries the model, prompt version, method id, version and hash, section ids and image hashes.
+
+## The rater (stage 6)
+
+```
+venv/bin/python -m condition rate survey.yaml --model claude-opus-5-5 --run-id opus-a --pilot 20                 # dry run
+venv/bin/python -m condition rate survey.yaml --model claude-opus-5-5 --run-id opus-a --pilot 20 --cap-usd 30 --execute
+venv/bin/python -m condition rate survey.yaml --model claude-opus-5-5 --run-id opus-a --collect                  # until it ends
+```
+
+- One request per pass and section, holding that section's usable frames (status `ok`, no flag) in chainage order, each as a `Frame n` label and the file's own bytes. Each image block carries `"transformations": {"oversized_image": "error"}`, so the API refuses rather than resizes; a frame the model would resize, a file whose hash differs from `frames.csv`, or a model outside `RATING_MODELS` stops the run before anything is sent. Sections with no usable frame are counted and listed in the printed line, not dropped silently.
+- The answer is held to the stage 5 schema by the API (`output_config.format`) and checked again by `validate_answer`. Effort and output allowance are `RATING_EFFORT` and `RATING_MAX_TOKENS`; no `thinking` or sampling parameter is sent.
+- `--sections a,b` rates those section ids; `--pilot N` takes N sections spread evenly along the road from those every pass covers and none has thin (`condition.pilot.pick_sections`).
+- Without `--execute` it is a dry run: it builds every request (so a bad frame shows up), writes `ratings/<run id>/run.json` with the jobs and the cost ceiling, sends nothing and does not touch the ledger. A run larger than one batch takes (256 MB, `RATING_MAX_BATCH_BYTES`) is refused either way: rate fewer sections per run. The ceiling counts every image token, text high, and every output token used, at the batch price.
+- `--execute` needs `--cap-usd`, the most all runs in this survey's `ratings/ledger.jsonl` may cost together. The ceiling is reserved there first; a run that would pass the cap is not sent (`CapExceeded`). One batch is created (Message Batches API, half price). A run id that already has a batch is never sent again. The API key comes from `ANTHROPIC_API_KEY` in the environment, never a file.
+- `--collect` returns while the batch runs, then writes `ratings/<run id>/ratings.jsonl`, one row per request in job order, and replaces the reservation in the ledger with the cost of the tokens used. A rated row is the stage 5 section rating plus `status: "rated"`, the answer as given, token usage and cost. Anything else is `status: "failed"` with `failure` (`errored`, `expired`, `canceled`, `no_result`, `refusal`, `max_tokens`, `invalid_json`, `invalid_answer`), a `detail` and the raw text where there is one; it carries no distresses. Nothing is retried on its own and nothing is filled in.
+- `condition.pilot.report(out_dir, run_ids)` writes `ratings/pilot_report.json`: per run the cost, failures by kind and the share of frames reported not visible; per pair of runs how often distress statuses and degrees agree. Agreement says whether ratings repeat, not whether they are right. Gate C (`docs/build/gate-C.md`) is answered from it.
 
 Tests: `venv/bin/python -m pytest condition/tests` (synthetic GPX and video).
