@@ -1,11 +1,13 @@
 # TARA: Transport Assessment & Road Appraisal
 
 ## Project Overview
+
 TARA is an AI agent for road project appraisal, built for the Anthropic Claude Code Hackathon (Feb 10-16, 2026). It autonomously gathers data, assesses road condition, runs economic analysis, and produces professional reports.
 
 **Tagline:** "From road data to investment decision — in minutes, not months."
 
 ## Architecture
+
 - **Frontend:** Dash (Plotly) with 7-step wizard + persistent map
 - **Agent:** Claude Opus 4.6 via Anthropic API with tool_use
 - **Analysis Engine:** Python (NumPy/Pandas) — CBA, sensitivity, equity
@@ -14,6 +16,7 @@ TARA is an AI agent for road project appraisal, built for the Anthropic Claude C
 - **Charts:** Plotly (native in Dash)
 
 ## Key Files
+
 - `app.py` — Main Dash application (wizard + map layout)
 - `skills/road_database.py` — Local road database (pre-processed Uganda GeoJSON)
 - `skills/` — Data gathering modules (OSM facilities, WorldPop, dashcam, etc.)
@@ -25,9 +28,11 @@ TARA is an AI agent for road project appraisal, built for the Anthropic Claude C
 - `docs/` — Specifications and planning documents
 
 ## Demo Road
+
 Kasangati-Matugga road, Wakiso District, Uganda (part of Kira-Kasangati-Matugga UNRA project, ~10-20km, currently under construction by CICO)
 
 ## Current Build Status
+
 - [x] Project scaffolding
 - [x] Local road database (738 Uganda main roads from HOT Export)
 - [x] Road search dropdown (searchable, local database)
@@ -49,6 +54,7 @@ Kasangati-Matugga road, Wakiso District, Uganda (part of Kira-Kasangati-Matugga 
 - [x] Intervention recommendation per section (Uganda-calibrated costs)
 
 ## Video Pipeline API Changes
+
 - `run_pipeline()` — added `progress_callback`, `skip_size_guards`, `all_frames` pass-through
 - `frames_to_condition_geojson()` — added `trackpoints`, `video_start_time`, `all_frames` params; sections densified with GPX trackpoints, split at 1km, post-processed for max 1.5km
 - `get_trackpoints_between()` — new function in `gps_utils.py` for retrieving GPX points in a time window
@@ -60,6 +66,7 @@ Kasangati-Matugga road, Wakiso District, Uganda (part of Kira-Kasangati-Matugga 
 - Test: `venv/bin/python -m video.test_pipeline` (runs mock pipeline on demo data, validates 12 checks)
 
 ## Conventions
+
 - Python 3.11+
 - Type hints on all functions
 - Docstrings on all public functions
