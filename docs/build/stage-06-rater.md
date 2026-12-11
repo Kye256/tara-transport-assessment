@@ -70,9 +70,12 @@ counts, per run, the actual cost when known and the reservation when not. `entri
 
 - `image_tokens(width, height)`.
 - `jobs(rows, section_length_m, spacing_m, sections=None) -> (jobs, empty)`: one job per pass and
-  section from frames whose status is `ok` and that carry no flag, in chainage order, with
-  `custom_id` `<pass>-<section_id>`. Sections with no usable frame are returned apart, not
-  dropped. More than 20 frames in a job raises `RaterError`.
+  section from frames whose status is `ok` and that carry no flag, in chainage order. A job
+  carries its `section_id` (such as `1+200`) and a `custom_id` of `<pass>-<section_index>`
+  (such as `outbound-12`), because the Batches API takes only letters, digits, `-` and `_` in a
+  `custom_id` and a section id holds a `+`. A pass id outside that set raises `RaterError`.
+  Results are matched back to their jobs through `run.json`. Sections with no usable frame are
+  returned apart, not dropped. More than 20 frames in a job raises `RaterError`.
 - `build_request(method, prompt, job, model, root) -> dict`: the Messages parameters. The system
   text is the rendered prompt. Each frame is a `Frame n` text block and an image block whose data
   is the file's bytes. It refuses a model outside `RATING_MODELS`, a frame the model would resize,
@@ -120,7 +123,7 @@ is hidden, and are its distresses there? (4) Which model goes forward?
 
 `make verify STAGE=6` exits 0 and its last line is `STAGE 6 PASS`. That requires:
 
-1. Every test in `acceptance/stage06/` passes (22 tests; none calls the API).
+1. Every test in `acceptance/stage06/` passes (23 tests; none calls the API).
 2. The acceptance tests of the stages in `docs/build/built.txt` and the unit tests pass.
 3. The rule checks report nothing.
 

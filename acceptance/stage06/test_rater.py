@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace as NS
 
@@ -29,6 +30,11 @@ ASKED = [d["id"] for d in METHOD.asked]
 MODEL = "claude-opus-5-5"
 
 
+def sid(index: int) -> str:
+    """A section id as stage 4 writes it: the chainage of the section start, such as 1+200."""
+    return f"{index * 100 // 1000}+{index * 100 % 1000:03d}"
+
+
 def survey(root: Path, sections: int = 3, per_section: int = 10, size: tuple[int, int] = (1920, 1080),
            passes: tuple[str, ...] = ("outbound",)) -> list[dict]:
     """Frame files and frames.csv rows as stage 4 leaves them."""
@@ -37,11 +43,11 @@ def survey(root: Path, sections: int = 3, per_section: int = 10, size: tuple[int
     for pass_id in passes:
         for s in range(sections):
             for i in range(per_section):
-                rel = f"views/{pass_id}/{s}_{s * 100}/{i:02d}.jpg"
+                rel = f"views/{pass_id}/{s:04d}/{i:02d}.jpg"
                 path = root / rel
                 path.parent.mkdir(parents=True, exist_ok=True)
                 cv2.imwrite(str(path), rng.integers(0, 255, (size[1], size[0], 3), dtype=np.uint8), [cv2.IMWRITE_JPEG_QUALITY, 30])
-                rows.append({"pass_id": pass_id, "section_index": str(s), "section_id": f"{s}_{s * 100}",
+                rows.append({"pass_id": pass_id, "section_index": str(s), "section_id": sid(s),
                              "target_chainage_m": str(s * 100 + 5 + 10 * i), "status": "ok", "flags": "",
                              "view_width": str(size[0]), "view_height": str(size[1]), "view_path": rel,
                              "view_sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
@@ -88,16 +94,22 @@ def test_one_job_per_section_and_pass_from_usable_frames(tmp_path):
     for r in rows[10:20]:
         r["status"] = "no_gps"                   # outbound section 1 has nothing to show
     job_list, empty = rater.jobs(rows, 100.0, 10.0)
-    assert [j["custom_id"] for j in job_list] == ["outbound-0_0", "outbound-2_200", "return-0_0", "return-1_100", "return-2_200"]
-    assert [e["custom_id"] for e in empty] == ["outbound-1_100"]
+    assert [j["custom_id"] for j in job_list] == ["outbound-0", "outbound-2", "return-0", "return-1", "return-2"]
+    assert [e["custom_id"] for e in empty] == ["outbound-1"] and empty[0]["section_id"] == "0+100"
     first = job_list[0]
-    assert len(first["frames"]) == 8 and first["targets"] == 10
+    assert len(first["frames"]) == 8 and first["targets"] == 10 and first["section_id"] == "0+000"
     assert (first["chainage_start_m"], first["chainage_end_m"], first["spacing_m"]) == (0.0, 100.0, 10.0)
     assert [f["target_chainage_m"] for f in first["frames"]] == sorted(f["target_chainage_m"] for f in first["frames"])
-    only, _ = rater.jobs(rows, 100.0, 10.0, sections=["2_200"])
-    assert [j["custom_id"] for j in only] == ["outbound-2_200", "return-2_200"]
-    for j in job_list:
-        assert len(j["custom_id"]) <= 64 and j["custom_id"].replace("-", "").replace("_", "").isalnum()
+    only, _ = rater.jobs(rows, 100.0, 10.0, sections=["0+200"])
+    assert [j["custom_id"] for j in only] == ["outbound-2", "return-2"]
+    for j in job_list:                           # what the Batches API accepts as a custom_id: no "+"
+        assert re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", j["custom_id"])
+
+
+def test_a_pass_id_the_batch_api_would_refuse_is_refused_here(tmp_path):
+    rows = survey(tmp_path, sections=1, per_section=2, size=(64, 64), passes=("out bound",))
+    with pytest.raises(rater.RaterError, match="pass id"):
+        rater.jobs(rows, 100.0, 10.0)
 
 
 def test_a_request_sends_each_frame_byte_for_byte(tmp_path):
@@ -162,7 +174,7 @@ def test_the_request_reaches_the_wire_whole(tmp_path):
     rater.run(tmp_path, METHOD, PROMPT, [job], MODEL, "wire", cap_usd=5.0, execute=True, client=client)
     assert seen["path"].endswith("/v1/messages/batches")
     params = seen["body"]["requests"][0]["params"]
-    assert seen["body"]["requests"][0]["custom_id"] == "outbound-0_0"
+    assert seen["body"]["requests"][0]["custom_id"] == "outbound-0"
     assert params["output_config"]["format"]["type"] == "json_schema"
     image = next(b for b in params["messages"][0]["content"] if b["type"] == "image")
     assert image["transformations"] == {"oversized_image": "error"}
@@ -245,15 +257,16 @@ def test_results_become_rating_rows_and_failures_stay_failures(tmp_path):
     good = answer(4, {"potholes": {"status": "present", "degree": 4, "frames": [2], "count": 2}})
     bad = answer(4, {"potholes": {"status": "present", "degree": 4, "count": 2}})          # a degree and no frames
     client = _submitted(tmp_path, [
-        ok("outbound-0_0", json.dumps(good)),
-        ok("outbound-1_100", json.dumps(bad)),
-        ok("outbound-2_200", '{"frames": [', stop="max_tokens"),
-        NS(custom_id="outbound-3_300", result=NS(type="errored", error=NS(error=NS(type="invalid_request_error", message="image too large")))),
+        ok("outbound-0", json.dumps(good)),
+        ok("outbound-1", json.dumps(bad)),
+        ok("outbound-2", '{"frames": [', stop="max_tokens"),
+        NS(custom_id="outbound-3", result=NS(type="errored", error=NS(error=NS(type="invalid_request_error", message="image too large")))),
     ])
     done = rater.collect(tmp_path, METHOD, PROMPT, "r1", client)
     assert done["rated"] == 1 and done["failed"] == 3
     rows = [json.loads(line) for line in (tmp_path / "ratings" / "r1" / "ratings.jsonl").read_text().splitlines()]
-    assert [r["custom_id"] for r in rows] == ["outbound-0_0", "outbound-1_100", "outbound-2_200", "outbound-3_300"]
+    assert [r["custom_id"] for r in rows] == ["outbound-0", "outbound-1", "outbound-2", "outbound-3"]
+    assert [r["section_id"] for r in rows] == ["0+000", "0+100", "0+200", "0+300"]       # a result finds its section again
     first = rows[0]
     assert first["status"] == "rated" and first["distresses"]["potholes"]["degree"] == 4 and first["answer"] == good
     assert first["model"] == MODEL and first["prompt_version"] == PROMPT.version and first["prompt_sha256"] == PROMPT.sha256
@@ -277,7 +290,7 @@ def test_requests_that_never_ran_are_failures(tmp_path, kind):
 
 
 def test_a_refusal_or_plain_prose_is_a_failure(tmp_path):
-    client = _submitted(tmp_path, [ok("outbound-0_0", "", stop="refusal"), ok("outbound-1_100", "The road looks fine.")], sections=2)
+    client = _submitted(tmp_path, [ok("outbound-0", "", stop="refusal"), ok("outbound-1", "The road looks fine.")], sections=2)
     rater.collect(tmp_path, METHOD, PROMPT, "r1", client)
     rows = [json.loads(line) for line in (tmp_path / "ratings" / "r1" / "ratings.jsonl").read_text().splitlines()]
     assert [r["failure"] for r in rows] == ["refusal", "invalid_json"]
@@ -304,12 +317,12 @@ def test_a_dry_run_cannot_be_collected(tmp_path):
 # --- the pilot --------------------------------------------------------------------------------
 
 def test_pilot_sections_are_spread_along_the_road_and_skip_thin_ones():
-    rows = [{"pass_id": p, "section_index": str(i), "section_id": f"{i}_{i * 100}", "thin": str(p == "outbound" and i < 60)}
+    rows = [{"pass_id": p, "section_index": str(i), "section_id": sid(i), "thin": str(p == "outbound" and i < 60)}
             for p in ("outbound", "return") for i in range(300)]
     rows = [r for r in rows if not (r["pass_id"] == "outbound" and r["section_index"] == "150")]   # one pass missing there
     picked = pilot.pick_sections(rows, 20)
     assert len(picked) == len(set(picked)) == 20 and picked == pilot.pick_sections(rows, 20)
-    index = [int(s.split("_")[0]) for s in picked]
+    index = [int(s.replace("+", "")) // 100 for s in picked]
     assert index == sorted(index) and index[0] == 60 and index[-1] == 299 and 150 not in index
     gaps = [b - a for a, b in zip(index, index[1:])]
     assert max(gaps) - min(gaps) <= 2
@@ -320,11 +333,11 @@ def _rated(section: int, **present) -> dict:
     d = {x: {"status": "absent", "degree": 0} for x in ASKED}
     for k, v in present.items():
         d[k] = {"status": "present", "degree": v} if v else {"status": "not_assessable", "degree": None}
-    return {"status": "rated", "pass_id": "outbound", "section_id": f"{section}_{section * 100}", "distresses": d}
+    return {"status": "rated", "pass_id": "outbound", "section_id": sid(section), "distresses": d}
 
 
 def test_two_runs_are_compared_distress_by_distress():
-    a = [_rated(0, potholes=4, patching=2), _rated(1, potholes=3), _rated(2), {"status": "failed", "pass_id": "outbound", "section_id": "3_300"}]
+    a = [_rated(0, potholes=4, patching=2), _rated(1, potholes=3), _rated(2), {"status": "failed", "pass_id": "outbound", "section_id": "0+300"}]
     b = [_rated(0, potholes=5, patching=4), _rated(1), _rated(2, bleeding=None), _rated(3)]
     c = pilot.compare(a, b)
     n = len(ASKED)
