@@ -16,7 +16,7 @@ the clip filenames (3 for East Africa Time); it is required and never guessed. I
   `outside every pass`, `no time in filename`).
 - `survey.draft.yaml`: a manifest with the passes filled in. Fill in `survey_id`, `road_name`,
   `surface_type` and `chainage_origin` yourself, then save it as `survey.yaml`. The longest pass is
-  marked primary.
+  marked primary. If the track runs on past the end of the road, also add `road_end` (lat and lon).
 
 Passes can share one clips folder, and unrelated or damaged clips can stay in it. The run stops only
 when an unreadable clip lies inside a pass, or when no clip overlaps any GPX file (usually a wrong
@@ -82,11 +82,15 @@ venv/bin/python -m condition all survey.yaml      # or: sync | reference | frame
 | Stage | What it does | Output in `out_dir` |
 |---|---|---|
 | `sync` | Places each clip in time from its filename (`camera.utc_offset_hours`, plus `camera.clock_correction_s` if a person set one), then checks each pass's camera clock against GPS by matching the picture's sideways slide to the GPS heading rate at bends (`condition/clock.py`). Result per pass: `confirmed`, `disagrees` or `unconfirmed`. | `sync.json` |
-| `reference` | Builds the chainage line from the primary pass and cuts it into fixed sections. | `centreline.json`, `sections.geojson` |
+| `reference` | Cuts the road out of the primary pass's track between `chainage_origin` and `road_end` and divides it into fixed sections, then checks every pass against that line. GPS only: it runs without clips. | `centreline.json`, `sections.geojson`, `reference.json`, `pass_agreement.csv` |
 | `frames` | For every 10 m of road and every pass, keeps the sharpest of three frames at native resolution, plus the crop that will be rated. Road with no GPS or no video is listed, not filled in. | `frames/`, `views/`, `frames.csv`, `coverage.json` |
 | `sheets` | One overview image per section and pass for a person to check. Thumbnails are for viewing only. | `sheets/index.html` |
 
 Rules the code enforces:
+
+- The road's limits are facts a person gives, never read from the shape of the track. Chainage 0+000 is the place on the primary track nearest `chainage_origin`; the road ends at the place nearest `road_end`, or, without it, at the far end of the track (and `reference.json` says `"end": "end of track"`). Chainage rises from start to end whichever way the primary pass was driven. A limit more than 50 m from the track stops the run before anything is written. Track outside the limits is left out, and `reference.json` records how much (`trimmed_before_start_m`, `trimmed_after_end_m`).
+- `pass_agreement.csv` has one row per pass and section: `coverage` (share of the section spanned by consecutive trackpoints at most 3 s apart; a dropout is not bridged), `points`, `direction` (`increasing` or `decreasing`), `lateral_m` (median distance from the line, positive to the right facing increasing chainage) and `status`: `not_covered` under 0.5 coverage, else `ok` within 15 m of the line and `off_line` beyond it. A section a pass did not cover has empty cells, never zero. `off_line` and `not_covered` are reported; they do not stop the run. GPS cannot show disagreement along the road between passes, so none is reported.
+- Frames are cut only for targets on the cut line. Track beyond an end of the road has chainage below 0 or above the road's length, so it never gives a passing time to a target inside it.
 
 - A rating view is a pixel slice of the original frame. It is never resized. A view over 2576 px on the long edge or 4784 visual tokens raises an error, because the API would downscale it.
 - The camera clock is used as it is. The clock check only confirms it; nothing it measures is applied. `measured_offset_s` in `sync.json` is the seconds that would have to be added to filename time to get GPS time (a clock 7 s fast gives -7).

@@ -46,11 +46,15 @@ def passing_times(line: Centreline, trackpoints: list[dict], spacing_m: float, s
     """For every target chainage, the first time this pass's GPS track crosses it.
 
     A target is left as ``no_gps`` if the track never crosses it on the road, or
-    only crosses it inside a GPS gap longer than MAX_GPS_GAP_S.
+    only crosses it inside a GPS gap longer than MAX_GPS_GAP_S. Track beyond an end of
+    the road has chainage below 0 or above the length, so it passes no target inside it.
     """
     tps = [tp for tp in trackpoints if tp.get("time") is not None]
     t = np.array([tp["time"].timestamp() for tp in tps])
-    ch, off = line.project([tp["lat"] for tp in tps], [tp["lon"] for tp in tps])
+    # Chainage runs on past either end (below 0, above the length) so a trackpoint beyond the road
+    # is never clamped onto its first or last metre: only a step that really crosses a target passes it.
+    ch, side, _ = line.project_signed([tp["lat"] for tp in tps], [tp["lon"] for tp in tps])
+    off = np.abs(side)
     targets = [Target(float(c), int(c // section_length_m)) for c in target_chainages(line.length_m, spacing_m)]
     by_cell: dict[int, list[Target]] = {}
     for tg in targets:

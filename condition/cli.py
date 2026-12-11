@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import sys
 from dataclasses import replace
@@ -69,14 +70,36 @@ def require_clock(m: Manifest, pass_id: str) -> None:
                              "Run the sync stage again and follow its message.")
 
 
+AGREEMENT_FIELDS = ["pass_id", "section_index", "section_id", "status", "coverage", "direction", "lateral_m", "points"]
+
+
 def run_reference(m: Manifest) -> reference.Centreline:
-    """Stage 2: reference centreline from the primary pass, cut into fixed sections."""
-    line = reference.build_centreline(parse_gpx_folder(str(m.primary_pass.gpx)), m.origin_lat, m.origin_lon)
+    """Reference line from the primary pass, cut to the road's limits, with every pass checked against it."""
+    line = reference.build_centreline(parse_gpx_folder(str(m.primary_pass.gpx)), m.origin_lat, m.origin_lon,
+                                      m.end_lat, m.end_lon)
     m.out_dir.mkdir(parents=True, exist_ok=True)
     reference.save_centreline(line, m.out_dir / "centreline.json")
     gj = reference.sections_geojson(line, m.section_length_m)
     json.dump(gj, open(m.out_dir / "sections.geojson", "w"))
-    print(f"[reference] {line.length_m / 1000:.2f} km, {len(gj['features'])} sections of {m.section_length_m:.0f} m")
+    report = {"primary_pass": m.primary_pass.id, "sections": len(gj["features"]),
+              "section_length_m": m.section_length_m, **line.limits, "passes": {}}
+    with open(m.out_dir / "pass_agreement.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=AGREEMENT_FIELDS)
+        w.writeheader()
+        for p in m.passes:
+            rows = reference.pass_agreement(line, parse_gpx_folder(str(p.gpx)), m.section_length_m)
+            for r in rows:
+                w.writerow({"pass_id": p.id, **{k: ("" if v is None else v) for k, v in r.items()}})
+            report["passes"][p.id] = {k: sum(r["status"] == k for r in rows) for k in ("ok", "off_line", "not_covered")}
+    with open(m.out_dir / "reference.json", "w") as f:
+        json.dump(report, f, indent=2)
+    print(f"[reference] {line.length_m / 1000:.2f} km, {len(gj['features'])} sections of {m.section_length_m:.0f} m, "
+          f"{line.limits['trimmed_before_start_m']:.0f} m of track before the start and "
+          f"{line.limits['trimmed_after_end_m']:.0f} m after the end left out")
+    if line.limits["end"] == "end of track":
+        print("[reference] no road_end in the manifest: the road runs to the end of the primary track")
+    for pid, c in report["passes"].items():
+        print(f"[reference] {pid}: {c}")
     return line
 
 
