@@ -253,3 +253,30 @@ FRAME_BLUR_SHARE_OF_MEDIAN = 0.2  # a frame under this share of its pass's media
 FRAME_DARK_BRIGHTNESS = 30.0      # mean grey (0 to 255) of the rating view below this is flagged dark
 FRAME_WASHED_OUT_SHARE = 0.5      # more than this share of the rating view at 240 or above is flagged washed_out
 SECTION_MIN_USABLE_SHARE = 0.6    # a pass's section with fewer usable frames than this share of its targets is thin
+
+
+# --- The rater (condition engine, stage 6) ---
+# Models that take a 1920 x 1080 frame without resizing it (the high-resolution tier, Claude 4.7 and
+# later: long edge up to 2,576 px). Standard US dollar prices per million tokens, read on 11 Dec 2026 from
+# https://platform.claude.com/docs/en/about-claude/pricing ; prices are settings, check them before a run.
+RATING_MODELS = {
+    "claude-fable-5-2": {"input": 8.0, "output": 40.0},
+    "claude-opus-5-5": {"input": 4.0, "output": 20.0},
+    "claude-sonnet-5-5": {"input": 2.0, "output": 10.0},
+}
+# The Message Batches API costs half the standard price:
+# https://platform.claude.com/docs/en/build-with-claude/batch-processing
+RATING_BATCH_PRICE_FACTOR = 0.5
+# Image limits and token rule: https://platform.claude.com/docs/en/build-with-claude/vision
+RATING_IMAGE_PATCH_PX = 28          # one visual token per 28 x 28 px patch
+RATING_IMAGE_MAX_LONG_EDGE_PX = 2576  # above this the API resizes (we ask it to refuse instead)
+RATING_IMAGE_MAX_TOKENS = 4784      # above this the API resizes
+RATING_MAX_IMAGES = 20              # above 20 images in one request a stricter size rule applies
+# Own settings, not tuned; they change only on calibration data (standing rule 4).
+RATING_MAX_TOKENS = 6000            # output allowance per request, thinking included
+RATING_EFFORT = "high"              # output_config.effort
+# Used only for the cost ceiling, which must err high. Text is counted at 3 characters a token
+# (English prose runs nearer 4), and a fixed allowance covers the JSON schema, the frame labels and
+# the request wrapper (the schema alone is about 1,000 tokens).
+RATING_TEXT_CHARS_PER_TOKEN = 3.0
+RATING_REQUEST_OVERHEAD_TOKENS = 2000
