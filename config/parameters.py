@@ -253,3 +253,24 @@ FRAME_BLUR_SHARE_OF_MEDIAN = 0.2  # a frame under this share of its pass's media
 FRAME_DARK_BRIGHTNESS = 30.0      # mean grey (0 to 255) of the rating view below this is flagged dark
 FRAME_WASHED_OUT_SHARE = 0.5      # more than this share of the rating view at 240 or above is flagged washed_out
 SECTION_MIN_USABLE_SHARE = 0.6    # a pass's section with fewer usable frames than this share of its targets is thin
+
+
+# --- Condition engine: rating by a model (stage 6) ---
+# Models that take a 1920x1080 frame without resizing it (high-resolution tier: long edge up to
+# 2,576 px and 4,784 visual tokens). Prices are US dollars per million tokens at the standard
+# rate; a batch costs half. Source: https://platform.claude.com/docs/en/build-with-claude/vision
+# and https://platform.claude.com/docs/en/build-with-claude/batch-processing (read 2026-12-11).
+RATING_MODELS = {
+    "claude-fable-5-2": {"input": 8.0, "output": 40.0},
+    "claude-opus-5-5": {"input": 4.0, "output": 20.0},
+    "claude-sonnet-5-5": {"input": 2.0, "output": 10.0},
+}
+RATING_BATCH_PRICE_FACTOR = 0.5
+RATING_IMAGE_PATCH_PX = 28          # one visual token is a 28 x 28 px patch
+RATING_IMAGE_MAX_LONG_EDGE_PX = 2576
+RATING_IMAGE_MAX_TOKENS = 4784
+RATING_MAX_IMAGES = 20              # above 20 images a request falls under a stricter size rule
+RATING_MAX_TOKENS = 6000            # output allowance per request, thinking included
+RATING_EFFORT = "high"              # a setting, not tuned; changed only on calibration data
+RATING_TEXT_CHARS_PER_TOKEN = 3.0   # for the cost ceiling only; errs high
+RATING_SCHEMA_OVERHEAD_TOKENS = 2000
