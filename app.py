@@ -84,9 +84,13 @@ STEP_TOOLTIPS = [
 DEFAULT_SPLIT = {"Cars": 0.55, "Buses_LGV": 0.25, "HGV": 0.15, "Semi_Trailers": 0.05}
 DEFAULT_ADT = 3000
 
-# CartoDB Voyager tile URL (more vivid than Positron)
-TILE_URL = "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
-TILE_ATTR = '&copy; <a href="https://carto.com/">CARTO</a> &copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>'
+# Basemap: OSM standard tiles, or CARTO Voyager when TARA_CARTO_KEY is set
+from config.parameters import TILE_MAX_ZOOM, basemap_tiles
+TILE_URL, TILE_ATTR, TILE_SOURCE = basemap_tiles()
+print(
+    "Basemap: CARTO Voyager (TARA_CARTO_KEY set)" if TILE_SOURCE == "carto"
+    else "Basemap: OpenStreetMap standard tiles (set TARA_CARTO_KEY to use CARTO)"
+)
 
 
 # ============================================================
@@ -548,7 +552,7 @@ app.layout = html.Div([
             html.Div(
                 dl.Map(
                     id="main-map",
-                    children=[dl.TileLayer(url=TILE_URL, attribution=TILE_ATTR)],
+                    children=[dl.TileLayer(url=TILE_URL, attribution=TILE_ATTR, maxZoom=TILE_MAX_ZOOM)],
                     center=[0.35, 32.58],
                     zoom=10,
                     style={"height": "50vh", "width": "100%", "minHeight": "300px"},
@@ -1331,7 +1335,7 @@ def run_video_pipeline(n_clicks, force_reanalyse, video_path_input, gpx_path_inp
 
         # Preserve existing map children and append condition markers
         map_children = list(current_map_children) if current_map_children else [
-            dl.TileLayer(url=TILE_URL, attribution=TILE_ATTR)
+            dl.TileLayer(url=TILE_URL, attribution=TILE_ATTR, maxZoom=TILE_MAX_ZOOM)
         ]
         map_children.extend(condition_markers)
 

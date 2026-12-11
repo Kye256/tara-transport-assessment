@@ -203,3 +203,37 @@ CLOCK_MIN_GPS_SPEED_MPS = 2.0    # below this speed GPS heading means nothing an
 CLOCK_FLOW_PAIRS_PER_S = 10.0    # pairs of consecutive frames compared per second of video
 CLOCK_MOTION_WIDTH_PX = 320      # width of the small grey copy used to measure motion only
 CLOCK_YAW_ROWS = (0.30, 0.60)    # band of the picture, as fractions of its height, whose sideways motion is read
+
+
+# ---------------------------------------------------------------------------
+# Basemap tiles
+# ---------------------------------------------------------------------------
+# Default: the OpenStreetMap standard tile layer. Its usage policy
+# (https://operations.osmfoundation.org/policies/tiles/) asks for visible
+# attribution, the exact HTTPS URL below, and the browser's Referer header
+# (sent by default); it suits a low-traffic app, not heavy or bulk use.
+# CARTO raster basemaps need an API key since September 2026
+# (https://docs.carto.com/faqs/carto-basemaps). Set TARA_CARTO_KEY in the
+# environment to use CARTO Voyager instead. The key is never written to a file.
+OSM_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+OSM_TILE_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+CARTO_TILE_URL = "https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png?key="
+CARTO_TILE_ATTR = (
+    '&copy; <a href="https://carto.com/attributions">CARTO</a> '
+    '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+)
+TILE_MAX_ZOOM = 19
+
+
+def basemap_tiles() -> tuple[str, str, str]:
+    """Return ``(url, attribution, source)`` for the map tile layer.
+
+    Uses CARTO Voyager when ``TARA_CARTO_KEY`` is set, otherwise the
+    OpenStreetMap standard tiles. ``source`` is ``"carto"`` or ``"osm"``.
+    """
+    import os
+
+    key = os.environ.get("TARA_CARTO_KEY", "").strip()
+    if key:
+        return CARTO_TILE_URL + key, CARTO_TILE_ATTR, "carto"
+    return OSM_TILE_URL, OSM_TILE_ATTR, "osm"
