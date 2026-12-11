@@ -14,13 +14,15 @@ Changes to the file go in through a `spec/` pull request.
 
    Answer:
 
-3. Figure 3.1 of the MoWT 2004 manual: do the three tables in `is_index` match the page? One cell
-   (severity 1, extent 10 to 50 %, index 2) was filled from the pattern of the table.
+3. Figure 3.1 of the MoWT 2004 manual prints the index for severity 1 as 1, 3, 3 across the
+   three extents, and the file follows the page. Is that a misprint for 1, 2, 3? (The grid below
+   it has a column for index 1-2, and nothing in the tables gives a 2.)
 
    Answer:
 
-4. Can Appendix B of the MoWT 2004 manual (the meaning of severity 1, 2 and 3) be obtained? Until
-   it is, Is is reported as not derived.
+4. Is is reported as not derived, because deformation and rutting are graded by depth under a
+   straightedge (Appendix A) and a dashcam cannot measure depth. Is that acceptable, or is a
+   partial index from cracking and repairs alone wanted, clearly labelled?
 
    Answer:
 

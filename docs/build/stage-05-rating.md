@@ -28,17 +28,19 @@ become quantities, a rating for a longer segment and an index. No model is calle
 
 ### What the manuals did not give, stated plainly
 
-1. **Two of the three manuals were read as machine text extracts, not as pages.** Their hosts
-   are closed to the session that wrote this brief. The ReCAP guideline was later supplied as a
-   PDF and checked first hand (11 December 2026). TMH9 Part A and the MoWT manual were not. One
-   cell of Figure 3.1 (severity 1, extent 10 to 50 %, index 2) was lost in the extract and is
-   filled from the pattern of the table. Degree descriptions are shortened. Gate B checks the
-   file against the pages.
-2. **Is cannot be derived yet.** Figure 3.1 turns severity (1 to 3) and extent into Is, and this
-   stage builds and tests that flow chart. What severity 1, 2 and 3 mean is defined in Appendix B
-   of the manual, which the public copy does not contain. No rule from degree to severity is
-   written, and Is is reported as `not_derived` with that reason. A guessed rule would be a
-   silent fallback.
+1. **One of the three manuals was read as a machine text extract, not as pages.** The hosts are
+   closed to the session that wrote this brief. The ReCAP guideline and the MoWT manual were
+   later supplied as PDFs and checked first hand (11 December 2026). TMH9 Part A was not. A first
+   version of this specification filled one cell of Figure 3.1 from the pattern of the table and
+   got it wrong: the page prints severity 1 as 1, 3, 3, and the page is now followed. Degree
+   descriptions are shortened. Gate B checks the file against the pages.
+2. **Is cannot be derived from a dashcam.** Figure 3.1 turns severity (1 to 3) and extent into
+   Is, and this stage builds and tests that flow chart. Appendix A of the manual defines the
+   severities. Half of the index is deformation and rutting, graded by depth under a 1.5 m
+   straightedge (under 2 cm, 2 to 4 cm, over 4 cm), which stills cannot measure. Is is therefore
+   reported as `not_derived` with that reason. Counting unseen deformation as none would
+   understate every section and would be a silent fallback. With rut depths from another source,
+   Is could be completed later.
 3. **One worked example exists and is a test.** ReCAP Annex C (p. 53) rates 22 of the 23 items
    on one section and gets 81.4. `test_vci_reproduces_the_published_example` feeds those ratings
    in and expects that value. The MoWT manual's text gives no worked example of Is, so every

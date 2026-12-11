@@ -329,7 +329,8 @@ def test_is_index_reproduces_figure_3_1():
         (((3, 30), (2, 30), None), 6),      # If 4, Id 3
         (((2, 30), (3, 60), None), 7),      # If 3, Id 5
         (((1, 10), (1, 10), None), 3),      # 10 percent is still the first band
-        (((1, 10.5), (1, 10), None), 3),    # If 2, Id 1: same group
+        (((1, 10.5), (1, 10), None), 4),    # severity 1 over 10 to 50 percent is printed as index 3
+        (((1, 30), None, None), 3),
         (((1, 5), None, (2, 60)), 3),       # repairs severity 2 over 50 percent: +1
         (((1, 5), None, (2, 50)), 2),
         (((1, 5), None, (3, 30)), 3),
@@ -345,7 +346,7 @@ def test_is_index_reproduces_figure_3_1():
 def test_is_is_not_derived_until_the_severity_rule_is_published():
     seg = R.merge_sections(METHOD, _twenty())
     out = R.is_from_segment(METHOD, seg)
-    assert out["value"] is None and out["status"] == "not_derived" and "Appendix B" in out["reason"]
+    assert out["value"] is None and out["status"] == "not_derived" and "deformation" in out["reason"]
 
 
 def test_iri_is_a_labelled_band_and_never_a_measurement():
