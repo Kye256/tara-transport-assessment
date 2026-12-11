@@ -16,12 +16,19 @@ from condition.manifest import Crop
 from condition.reference import Centreline, section_id
 from condition.sync import Clip
 from condition.views import carriageway_view
+from config.parameters import (
+    FRAME_BLUR_SHARE_OF_MEDIAN,
+    FRAME_DARK_BRIGHTNESS,
+    FRAME_WASHED_OUT_SHARE,
+    SECTION_MIN_USABLE_SHARE,
+)
 
 MAX_GPS_GAP_S = 5.0       # never interpolate a passing time across a longer GPS gap
 MAX_OFFSET_M = 30.0       # trackpoints further than this from the reference line are off the road
 CANDIDATE_OFFSETS_S = (-0.1, 0.0, 0.1)  # frames tried around each target; sharpest is kept
 FIELDS = ["pass_id", "section_index", "section_id", "target_chainage_m", "status", "time_utc",
-          "clip", "clip_time_s", "lat", "lon", "speed_kmh", "direction", "sharpness",
+          "clip", "clip_time_s", "lat", "lon", "speed_kmh", "direction", "vehicle_chainage_m", "sharpness",
+          "brightness", "bright_share", "flags",
           "width", "height", "view_width", "view_height", "frame_path", "view_path", "view_sha256"]
 
 
@@ -34,6 +41,7 @@ class Target:
     time_utc: float | None = None
     speed_kmh: float | None = None
     direction: str | None = None
+    vehicle_chainage_m: float | None = None
     status: str = "no_gps"  # no_gps | no_video | unreadable | ok
 
 
@@ -42,7 +50,8 @@ def target_chainages(length_m: float, spacing_m: float) -> np.ndarray:
     return np.arange(spacing_m / 2.0, length_m, spacing_m)
 
 
-def passing_times(line: Centreline, trackpoints: list[dict], spacing_m: float, section_length_m: float) -> list[Target]:
+def passing_times(line: Centreline, trackpoints: list[dict], spacing_m: float, section_length_m: float,
+                  view_ahead_m: float = 0.0) -> list[Target]:
     """For every target chainage, the first time this pass's GPS track crosses it.
 
     A target is left as ``no_gps`` if the track never crosses it on the road, or
@@ -63,6 +72,8 @@ def passing_times(line: Centreline, trackpoints: list[dict], spacing_m: float, s
         dt, a, b = t[i + 1] - t[i], ch[i], ch[i + 1]
         if dt <= 0 or dt > MAX_GPS_GAP_S or a == b or max(off[i], off[i + 1]) > MAX_OFFSET_M:
             continue
+        ahead = view_ahead_m if b > a else -view_ahead_m   # the camera shows road ahead of the vehicle
+        a, b = a + ahead, b + ahead
         lo, hi = min(a, b), max(a, b)
         for cell in range(int(lo // spacing_m), int(hi // spacing_m) + 1):
             for tg in by_cell.get(cell, ()):
@@ -70,8 +81,61 @@ def passing_times(line: Centreline, trackpoints: list[dict], spacing_m: float, s
                     tg.time_utc = float(t[i] + (tg.chainage_m - a) / (b - a) * dt)
                     tg.speed_kmh = round(abs(b - a) / dt * 3.6, 1)
                     tg.direction = "increasing" if b > a else "decreasing"
+                    tg.vehicle_chainage_m = tg.chainage_m - ahead
                     tg.status = "no_video"
     return targets
+
+
+def view_metrics(view: np.ndarray) -> dict:
+    """Sharpness, brightness (mean grey, 0 to 255) and the share of pixels at 240 or above, of a rating view."""
+    grey = cv2.cvtColor(view, cv2.COLOR_BGR2GRAY)
+    return {"sharpness": float(cv2.Laplacian(grey, cv2.CV_64F).var()), "brightness": float(grey.mean()),
+            "bright_share": float((grey >= 240).mean())}
+
+
+def flag_rows(rows: list[dict]) -> None:
+    """Fill ``flags`` on every row that has a frame: blurred, dark, washed_out, joined by ';', or empty."""
+    medians: dict[str, float] = {}
+    for pid in {r["pass_id"] for r in rows}:
+        s = [float(r["sharpness"]) for r in rows if r["pass_id"] == pid and r["status"] == "ok"]
+        if s:
+            medians[pid] = float(np.median(s))
+    for r in rows:
+        if r["status"] != "ok":
+            r["flags"] = ""
+            continue
+        flags = []
+        if float(r["sharpness"]) < FRAME_BLUR_SHARE_OF_MEDIAN * medians[r["pass_id"]]:
+            flags.append("blurred")
+        if float(r["brightness"]) < FRAME_DARK_BRIGHTNESS:
+            flags.append("dark")
+        if float(r["bright_share"]) > FRAME_WASHED_OUT_SHARE:
+            flags.append("washed_out")
+        r["flags"] = ";".join(flags)
+
+
+SECTION_FIELDS = ["pass_id", "section_index", "section_id", "targets", "ok", "flagged", "usable", "thin", "causes"]
+
+
+def section_summary(rows: list[dict]) -> list[dict]:
+    """Per pass and section: targets, frames, flagged frames, usable frames, and whether the section is thin."""
+    groups: dict[tuple[str, int], list[dict]] = {}
+    for r in rows:
+        groups.setdefault((r["pass_id"], int(r["section_index"])), []).append(r)
+    out = []
+    for (pid, idx), items in sorted(groups.items()):
+        ok = [r for r in items if r["status"] == "ok"]
+        flagged = [r for r in ok if r.get("flags")]
+        causes: dict[str, int] = {}
+        for r in items:
+            for c in ([r["status"]] if r["status"] != "ok" else [f for f in r.get("flags", "").split(";") if f]):
+                causes[c] = causes.get(c, 0) + 1
+        usable = len(ok) - len(flagged)
+        out.append({"pass_id": pid, "section_index": idx, "section_id": items[0]["section_id"], "targets": len(items),
+                    "ok": len(ok), "flagged": len(flagged), "usable": usable,
+                    "thin": usable < SECTION_MIN_USABLE_SHARE * len(items),
+                    "causes": ";".join(f"{k}:{v}" for k, v in sorted(causes.items()))})
+    return out
 
 
 def sharpness(image: np.ndarray) -> float:
@@ -106,6 +170,7 @@ def extract_pass(
                 "target_chainage_m": round(tg.chainage_m, 1), "status": tg.status,
                 "lat": round(float(lat[k]), 7), "lon": round(float(lon[k]), 7),
                 "speed_kmh": tg.speed_kmh if tg.speed_kmh is not None else "", "direction": tg.direction or "",
+                "vehicle_chainage_m": round(tg.vehicle_chainage_m, 1) if tg.vehicle_chainage_m is not None else "",
             }
             rows.append(row)
             if tg.time_utc is None:
@@ -132,6 +197,7 @@ def extract_pass(
                 continue
             s, ct, frame = best
             view = carriageway_view(frame, crop)
+            metrics = view_metrics(view)
             name = f"{int(round(tg.chainage_m * 10)):07d}.{image_format}"
             frame_path = Path("frames") / pass_id / sid.replace("+", "_") / name
             _write(out_dir / frame_path, frame, image_format)
@@ -141,6 +207,7 @@ def extract_pass(
                 _write(out_dir / view_path, view, image_format)
             row.update({
                 "status": "ok", "clip": Path(clip.path).name, "clip_time_s": round(ct, 3), "sharpness": round(s, 1),
+                "brightness": round(metrics["brightness"], 1), "bright_share": round(metrics["bright_share"], 4),
                 "width": frame.shape[1], "height": frame.shape[0],
                 "view_width": view.shape[1], "view_height": view.shape[0],
                 "frame_path": str(frame_path), "view_path": str(view_path),

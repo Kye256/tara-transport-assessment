@@ -116,7 +116,7 @@ def test_full_run_extracts_right_frames_and_reports_gaps(survey):
     assert cov["return"]["ok"] == 50 and cov["outbound"]["no_gps"] == len(gap)
     assert json.load(open(m.out_dir / "sync.json"))["passes"]["return"]["clock"]["accepted_unconfirmed"] is True
     assert (m.out_dir / "sheets" / "index.html").exists()
-    assert (m.out_dir / "sheets" / "return" / "0_200.jpg").exists()
+    assert (m.out_dir / "sheets" / "sections" / "0_200.html").exists()
 
 
 def test_cli_stops_on_unconfirmed_clock(survey, tmp_path, capsys):
