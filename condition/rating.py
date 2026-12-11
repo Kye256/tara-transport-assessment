@@ -4,7 +4,7 @@ A 100 m section carries quantities (metres affected, counts, chainages), not jus
 segment adds those quantities up and works its extent out again from the sums, so one severe
 defect is not averaged away. The indices follow the method file: the ReCAP Visual Condition Index
 (partial when items could not be rated), the MoWT 2004 damage index Is (Figure 3.1; not derived
-while no severity rule is published) and an IRI band that exists only once a formula has been
+while the method file has no severity rule) and an IRI band that exists only once a formula has been
 fitted. Nothing here calls a model, and nothing stands in for a missing value.
 """
 
@@ -296,15 +296,16 @@ def is_index(method: Method, cracking: tuple[int, float] | None, deformation: tu
 
 
 def is_from_segment(method: Method, segment: dict[str, Any]) -> dict[str, Any]:
-    """Is for a segment, or ``not_derived`` with the reason while no severity rule is published.
+    """Is for a segment, or ``not_derived`` with the method file's reason while it has no severity rule.
 
-    Turning a degree (0 to 5) into a severity (1 to 3) needs MoWT 2004 Appendix B. Until the
-    method file carries that rule, no Is is given; guessing one would be a silent fallback.
+    Half of Figure 3.1 is deformation and rutting, graded by depth, which stills cannot measure.
+    Until the method file carries a severity rule, no Is is given; counting unseen deformation as
+    none would be a silent fallback. The reason comes from ``is_index.blocked``.
     """
     cfg = method.data["is_index"]
     if cfg.get("severity_from_degree") is None:
         return {"value": None, "status": "not_derived",
-                "reason": cfg.get("blocked") or "no severity rule in the method file (MoWT 2004 Appendix B)",
+                "reason": cfg.get("blocked") or "the method file has no severity rule for Is",
                 "segment": segment.get("section_ids")}
     raise NotImplementedError("the method file now has a severity rule; build its use through a spec pull request")
 
