@@ -282,6 +282,26 @@ def test_vci_follows_the_published_formula():
     assert R.vci(METHOD, one)["value"] == pytest.approx(100 * (1 - (4 * 3 * 1.2 + 2 * 5 * 0.7) / top))
 
 
+def test_vci_reproduces_the_published_example():
+    # ReCAP Part B, Annex C, p. 53: section RR100, panel 1. (degree, extent) per item in the order of
+    # Table B.5-1; unpaved shoulders were not rated and are left out of both sums. Published result: 81.4.
+    weighted = [d["id"] for d in METHOD.distresses if d["vci_weight"] is not None]
+    published = [(1, 2), (2, 2), (3, 3), (0, 0), (1, 5), (0, 0),
+                 (0, 0), (2, 3), (0, 0), (0, 0), (0, 0), (3, 5), (0, 0), (0, 0), (2, 2), (2, 1),
+                 (3, 5), (2, 5), (1, 5), None, (1, 2), (0, 0), (2, 2)]
+    assert len(weighted) == len(published) == 23 and weighted[19] == "unpaved_shoulders"
+    ratings = {}
+    for item, pair in zip(weighted, published):
+        if pair is None:
+            continue
+        degree, extent = pair
+        ratings[item] = ({"status": "present", "degree": degree, "extent": extent} if degree
+                         else {"status": "absent", "degree": 0, "extent": None})
+    v = R.vci(METHOD, ratings)
+    assert round(v["value"], 1) == 81.4
+    assert v["missing"] == ["unpaved_shoulders"] and v["complete"] is False
+
+
 def test_a_dashcam_index_is_labelled_partial_and_gets_no_category():
     seg = R.merge_sections(METHOD, _twenty())
     v = R.vci(METHOD, seg["distresses"])
@@ -309,7 +329,8 @@ def test_is_index_reproduces_figure_3_1():
         (((3, 30), (2, 30), None), 6),      # If 4, Id 3
         (((2, 30), (3, 60), None), 7),      # If 3, Id 5
         (((1, 10), (1, 10), None), 3),      # 10 percent is still the first band
-        (((1, 10.5), (1, 10), None), 3),    # If 2, Id 1: same group
+        (((1, 10.5), (1, 10), None), 4),    # severity 1 over 10 to 50 percent is printed as index 3
+        (((1, 30), None, None), 3),
         (((1, 5), None, (2, 60)), 3),       # repairs severity 2 over 50 percent: +1
         (((1, 5), None, (2, 50)), 2),
         (((1, 5), None, (3, 30)), 3),
@@ -325,7 +346,7 @@ def test_is_index_reproduces_figure_3_1():
 def test_is_is_not_derived_until_the_severity_rule_is_published():
     seg = R.merge_sections(METHOD, _twenty())
     out = R.is_from_segment(METHOD, seg)
-    assert out["value"] is None and out["status"] == "not_derived" and "Appendix B" in out["reason"]
+    assert out["value"] is None and out["status"] == "not_derived" and "deformation" in out["reason"]
 
 
 def test_iri_is_a_labelled_band_and_never_a_measurement():

@@ -5,8 +5,12 @@
 #
 # WHERE THE VALUES COME FROM, AND HOW FAR TO TRUST THEM
 # Every scale, description, weight and table below is taken from a published manual and carries
-# its table and page. They were read from machine text extracts of the PDFs, not from the pages
-# themselves, and the degree descriptions are shortened. Check each against the page at Gate B.
+# its table and page. The ReCAP guideline (recap_b) was read from the PDF itself on 11 December
+# 2026: its weights, formula, worked example and the degree tables for failures, patching, cracks,
+# rutting, shoving, potholes and the edges were checked. The MoWT manual was read from the PDF
+# the same day: Figure 3.1 (p. 3.2) and Appendix A. So was TMH9 Part A: Tables A.1 and A.2 match
+# this file. Degree descriptions are shortened, and some ReCAP degree tables (aggregate loss,
+# bleeding, the crack types, pumping) were checked only against a text extract. Gate B checks those.
 # Three things in this file are NOT from a manual and are marked `tara:` where they appear:
 #   1. `dashcam`: whether a distress can be judged from forward dashcam stills. A judgement.
 #   2. `count`: a number of potholes, patches or failures. ReCAP records degree and extent only.
@@ -239,7 +243,7 @@ distresses:
     dashcam_reason: "Potholes show; depth is judged from shadow and is the weak part."
     count: true
     source: {doc: recap_b, ref: "Table B.3-10", page: 38}
-    note: "A pothole that has been patched is rated under patching."
+    note: "A pothole that has been patched is rated under patching. Cracks and pumping inside a pothole are not rated separately. Edge break is not a pothole unless it reaches a wheel track."
     degrees:
       1: "Under 250 mm across and under 25 mm deep."
       3: "Over 250 mm across and over 50 mm deep."
@@ -288,8 +292,8 @@ distresses:
     group: functional
     vci_weight: 0.7
     dashcam: "no"
-    dashcam_reason: "Listed in Table B.5-1 as Short Transverse Cracks; its degree table was not read. Not asked until it is."
-    source: {doc: recap_b, ref: "Table B.5-1", page: 49}
+    dashcam_reason: "Short cracks across the edge of the surfacing, up to about 3 mm at degree 3: too fine and too far to the side for a forward still. Review at Gate B."
+    source: {doc: recap_b, ref: "Table B.4-5", page: 43}
   - id: edge_drop_off
     name: "Edge drop-off"
     group: functional
@@ -306,9 +310,11 @@ distresses:
 # Visual Condition Index. recap_b section B.5, p. 48; weights Table B.5-1, p. 49;
 # categories Table B.5-2, pp. 49-50.
 #   VCI = 100 x (1 - C x sum(F)),  F = degree x extent x weight,  C = 1 / sum(F at degree 5, extent 5)
-# The published index sums over every weighted item. From a dashcam only some can be rated, so
-# what this system reports is a partial index over the items rated. It is labelled as partial,
-# gets no category, and is not comparable with a full VCI.
+# The guideline's worked example (Annex C, p. 53) leaves an item that was not rated out of both
+# sums, and gets 81.4 with one item of 23 left out. This system does the same. From a dashcam 8
+# of the 23 cannot be rated, among them the two heaviest (rutting and roughness), so its index
+# is labelled partial, gets no category, and is not comparable with a full VCI.
+# For roughness, skid resistance, drainage and shoulders the guideline assumes extent 5.
 vci:
   source: {doc: recap_b, ref: "Section B.5", page: 48}
   max_degree: 5
@@ -327,8 +333,11 @@ is_index:
   source: {doc: mowt_2004, ref: "Figure 3.1", page: "3.2"}
   extent_bands_percent: [10, 50]        # 0 to 10, 10 to 50, over 50
   # index[severity] = [extent 0 to 10, 10 to 50, over 50]; no damage gives 0
+  # Severity 1 is printed as 1, 3, 3 in Figure 3.1 and again in the same figure in Appendix A
+  # (after p. A-10). The page is followed. The other two rows step by one (2, 3, 4 and 3, 4, 5),
+  # so 1, 2, 3 may have been meant; ask at Gate B.
   index:
-    1: [1, 2, 3]
+    1: [1, 3, 3]
     2: [2, 3, 4]
     3: [3, 4, 5]
   # first index: rows by Id, columns by If, both grouped 0, 1-2, 3, 4-5
@@ -344,11 +353,15 @@ is_index:
     2: [0, 0, 1]
     3: [0, 1, 1]
   maximum: 7
-  # How a degree (0 to 5) becomes a severity (1 to 3) is not published in what was read.
-  # The severity definitions are in Appendix B of the manual, which the public copy lacks.
-  # Until they are read and a rule is written here, Is is reported as not derived.
+  # Appendix A of the manual (the VIZIR method, pp. A-1 to A-9) defines the three severities in
+  # its own terms. Deformation and rutting, one of the two halves of the index, are graded by
+  # depth under a 1.5 m straightedge (under 2 cm, 2 to 4 cm, over 4 cm), which dashcam stills
+  # cannot measure. Is also counts only structural (Type A) damage: fatigue cracking and
+  # crazing, not potholes or surfacing defects. So no rule from this file's degrees to a severity
+  # is written, and Is is reported as not derived. Treating unseen deformation as none would
+  # understate every section.
   severity_from_degree: null
-  blocked: "MoWT 2004 Appendix B (severity 1 to 3 for cracking, deformation and repairs) not obtained."
+  blocked: "Is needs the depth of deformation and rutting (MoWT 2004 Appendix A, straightedge), which a dashcam cannot measure."
 
 # Roughness is never measured here. An IRI band may be estimated from the ratings once a formula
 # has been fitted on calibration data. None exists yet, so none is listed and none is applied.
