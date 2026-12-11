@@ -7,9 +7,13 @@ survey_id: my-road-2026-01
 road_name: My road
 surface_type: paved_asphalt        # REQUIRED. From the road inventory, not from the images.
 
-chainage_origin:                   # REQUIRED. Where chainage 0+000 is (a point near the end of the track where the road starts).
-  lat:
+chainage_origin:                   # REQUIRED. Where the road starts. Chainage 0+000 is the place on the
+  lat:                             # primary pass's track nearest this point (within 50 m of it).
   lon:
+
+# road_end:                        # Where the road ends, if the track runs on past it. Without this the
+#   lat:                           # road runs to the end of the track.
+#   lon:
 
 camera:
   utc_offset_hours: 3              # REQUIRED. Zone of the time in the clip FILENAMES (EAT = 3).
