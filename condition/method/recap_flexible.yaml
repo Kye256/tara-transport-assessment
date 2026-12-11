@@ -5,8 +5,10 @@
 #
 # WHERE THE VALUES COME FROM, AND HOW FAR TO TRUST THEM
 # Every scale, description, weight and table below is taken from a published manual and carries
-# its table and page. They were read from machine text extracts of the PDFs, not from the pages
-# themselves, and the degree descriptions are shortened. Check each against the page at Gate B.
+# its table and page. The ReCAP guideline (recap_b) was read from the PDF itself on 11 December
+# 2026: its weights, formula, worked example and the degree tables for failures, patching, cracks,
+# rutting, shoving, potholes and the edges were checked. TMH9 Part A and the MoWT manual were read
+# only as machine text extracts. Degree descriptions are shortened. Gate B checks the rest.
 # Three things in this file are NOT from a manual and are marked `tara:` where they appear:
 #   1. `dashcam`: whether a distress can be judged from forward dashcam stills. A judgement.
 #   2. `count`: a number of potholes, patches or failures. ReCAP records degree and extent only.
@@ -239,7 +241,7 @@ distresses:
     dashcam_reason: "Potholes show; depth is judged from shadow and is the weak part."
     count: true
     source: {doc: recap_b, ref: "Table B.3-10", page: 38}
-    note: "A pothole that has been patched is rated under patching."
+    note: "A pothole that has been patched is rated under patching. Cracks and pumping inside a pothole are not rated separately. Edge break is not a pothole unless it reaches a wheel track."
     degrees:
       1: "Under 250 mm across and under 25 mm deep."
       3: "Over 250 mm across and over 50 mm deep."
@@ -288,8 +290,8 @@ distresses:
     group: functional
     vci_weight: 0.7
     dashcam: "no"
-    dashcam_reason: "Listed in Table B.5-1 as Short Transverse Cracks; its degree table was not read. Not asked until it is."
-    source: {doc: recap_b, ref: "Table B.5-1", page: 49}
+    dashcam_reason: "Short cracks across the edge of the surfacing, up to about 3 mm at degree 3: too fine and too far to the side for a forward still. Review at Gate B."
+    source: {doc: recap_b, ref: "Table B.4-5", page: 43}
   - id: edge_drop_off
     name: "Edge drop-off"
     group: functional
@@ -306,9 +308,11 @@ distresses:
 # Visual Condition Index. recap_b section B.5, p. 48; weights Table B.5-1, p. 49;
 # categories Table B.5-2, pp. 49-50.
 #   VCI = 100 x (1 - C x sum(F)),  F = degree x extent x weight,  C = 1 / sum(F at degree 5, extent 5)
-# The published index sums over every weighted item. From a dashcam only some can be rated, so
-# what this system reports is a partial index over the items rated. It is labelled as partial,
-# gets no category, and is not comparable with a full VCI.
+# The guideline's worked example (Annex C, p. 53) leaves an item that was not rated out of both
+# sums, and gets 81.4 with one item of 23 left out. This system does the same. From a dashcam 8
+# of the 23 cannot be rated, among them the two heaviest (rutting and roughness), so its index
+# is labelled partial, gets no category, and is not comparable with a full VCI.
+# For roughness, skid resistance, drainage and shoulders the guideline assumes extent 5.
 vci:
   source: {doc: recap_b, ref: "Section B.5", page: 48}
   max_degree: 5

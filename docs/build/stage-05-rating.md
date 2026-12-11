@@ -28,22 +28,25 @@ become quantities, a rating for a longer segment and an index. No model is calle
 
 ### What the manuals did not give, stated plainly
 
-1. **The manuals were read as machine text extracts, not as pages.** The hosts of the three PDFs
-   are closed to the session that wrote this brief. Degree descriptions are shortened. One cell
-   of Figure 3.1 (severity 1, extent 10 to 50 %, index 2) was lost in the extract and is filled
-   from the pattern of the table. Gate B checks the file against the pages.
+1. **Two of the three manuals were read as machine text extracts, not as pages.** Their hosts
+   are closed to the session that wrote this brief. The ReCAP guideline was later supplied as a
+   PDF and checked first hand (11 December 2026). TMH9 Part A and the MoWT manual were not. One
+   cell of Figure 3.1 (severity 1, extent 10 to 50 %, index 2) was lost in the extract and is
+   filled from the pattern of the table. Degree descriptions are shortened. Gate B checks the
+   file against the pages.
 2. **Is cannot be derived yet.** Figure 3.1 turns severity (1 to 3) and extent into Is, and this
    stage builds and tests that flow chart. What severity 1, 2 and 3 mean is defined in Appendix B
    of the manual, which the public copy does not contain. No rule from degree to severity is
    written, and Is is reported as `not_derived` with that reason. A guessed rule would be a
    silent fallback.
-3. **No worked example was readable.** Neither manual's text gives a calculation step by step.
-   ReCAP Annex C has one (result 81.4) whose table did not survive extraction. The index tests
-   therefore check the published formula, its published end values and every cell of Figure 3.1.
-   Add Annex C as a test, through a `spec/` pull request, once the page has been read.
+3. **One worked example exists and is a test.** ReCAP Annex C (p. 53) rates 22 of the 23 items
+   on one section and gets 81.4. `test_vci_reproduces_the_published_example` feeds those ratings
+   in and expects that value. The MoWT manual's text gives no worked example of Is, so every
+   kind of cell of Figure 3.1 is tested instead.
 4. **A dashcam index is partial.** The published VCI sums over 23 weighted items. Here 15 can be
-   rated. The index over those is labelled partial, gets no category and must not be compared with
-   a full VCI. The guideline gives no rule for leaving items out.
+   rated. Annex C leaves an unrated item out of both sums, and this system does the same, but
+   leaving out 8 items that include rutting and roughness is a different thing from leaving out
+   one. The index is labelled partial, gets no category and must not be compared with a full VCI.
 5. **There is no IRI formula.** None has been fitted on calibration data, so none is applied. The
    function exists so that an estimate, when there is one, can only ever leave as a labelled band.
 
@@ -144,7 +147,7 @@ Add `5` to `docs/build/built.txt` as the last step. Describe the method package 
 
 `make verify STAGE=5` exits 0 and its last line is `STAGE 5 PASS`. That requires:
 
-1. Every test in `acceptance/stage05/` passes (40 tests, none needs footage).
+1. Every test in `acceptance/stage05/` passes (41 tests, none needs footage).
 2. The acceptance tests of the stages in `docs/build/built.txt` and the unit tests pass.
 3. The rule checks report nothing.
 

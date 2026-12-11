@@ -282,6 +282,26 @@ def test_vci_follows_the_published_formula():
     assert R.vci(METHOD, one)["value"] == pytest.approx(100 * (1 - (4 * 3 * 1.2 + 2 * 5 * 0.7) / top))
 
 
+def test_vci_reproduces_the_published_example():
+    # ReCAP Part B, Annex C, p. 53: section RR100, panel 1. (degree, extent) per item in the order of
+    # Table B.5-1; unpaved shoulders were not rated and are left out of both sums. Published result: 81.4.
+    weighted = [d["id"] for d in METHOD.distresses if d["vci_weight"] is not None]
+    published = [(1, 2), (2, 2), (3, 3), (0, 0), (1, 5), (0, 0),
+                 (0, 0), (2, 3), (0, 0), (0, 0), (0, 0), (3, 5), (0, 0), (0, 0), (2, 2), (2, 1),
+                 (3, 5), (2, 5), (1, 5), None, (1, 2), (0, 0), (2, 2)]
+    assert len(weighted) == len(published) == 23 and weighted[19] == "unpaved_shoulders"
+    ratings = {}
+    for item, pair in zip(weighted, published):
+        if pair is None:
+            continue
+        degree, extent = pair
+        ratings[item] = ({"status": "present", "degree": degree, "extent": extent} if degree
+                         else {"status": "absent", "degree": 0, "extent": None})
+    v = R.vci(METHOD, ratings)
+    assert round(v["value"], 1) == 81.4
+    assert v["missing"] == ["unpaved_shoulders"] and v["complete"] is False
+
+
 def test_a_dashcam_index_is_labelled_partial_and_gets_no_category():
     seg = R.merge_sections(METHOD, _twenty())
     v = R.vci(METHOD, seg["distresses"])
