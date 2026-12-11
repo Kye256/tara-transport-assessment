@@ -4,7 +4,8 @@
 
 The Drive folder must hold, anywhere inside it:
 
-* the clips and GPX files of the survey,
+* the clips and GPX files of the survey (other files, and other copies of a clip under the same
+  name, may be there too: the copy whose checksum matches the list is the one read),
 * ``ingest.json`` written by ``python -m condition ingest`` on the machine the clips came from,
 * ``checksums.sha256``: one ``<sha256>  <file name>`` line per file, made on that same machine
   (``shasum -a 256 *.MP4 *.gpx > checksums.sha256``).
@@ -73,9 +74,9 @@ def _get(session, url: str, **kwargs):
     return r
 
 
-def list_folder(session, folder_id: str) -> dict[str, dict]:
-    """Every file under the folder, by name. Raises StoreError if two files share a name."""
-    found: dict[str, dict] = {}
+def list_folder(session, folder_id: str) -> dict[str, list[dict]]:
+    """Every file under the folder, as ``{name: [file, ...]}``. A name can occur in several subfolders."""
+    found: dict[str, list[dict]] = {}
     todo = [folder_id]
     while todo:
         parent, page = todo.pop(), None
@@ -89,14 +90,30 @@ def list_folder(session, folder_id: str) -> dict[str, dict]:
             for f in body.get("files", []):
                 if f["mimeType"] == FOLDER_MIME:
                     todo.append(f["id"])
-                elif f["name"] in found:
-                    raise StoreError(f"drive: two files named {f['name']} in the folder; names must be unique.")
                 else:
-                    found[f["name"]] = f
+                    found.setdefault(f["name"], []).append(f)
             page = body.get("nextPageToken")
             if not page:
                 break
     return found
+
+
+def _only(files: dict[str, list[dict]], name: str) -> dict:
+    """The one file with this name. Raises StoreError if there is none or more than one."""
+    held = files.get(name, [])
+    if len(held) != 1:
+        raise StoreError(f"drive: expected one {name} in the Drive folder, found {len(held)}.")
+    return held[0]
+
+
+def _pick(candidates: list[dict], sha256: str) -> dict | None:
+    """The copy to read when a name occurs more than once: one whose Drive checksum is the expected one."""
+    if len(candidates) == 1:
+        return candidates[0]
+    for f in candidates:
+        if f.get("sha256Checksum", "").lower() == sha256:
+            return f
+    return None
 
 
 def download(session, file_id: str, dest: Path, sha256: str) -> int:
@@ -155,23 +172,25 @@ def copy(session, client, bucket: str, folder_id: str, survey_id: str, cache: Pa
     Drive or from the checksum list, or if Drive's own checksum already differs from the list.
     """
     files = list_folder(session, folder_id)
-    for needed in (INGEST_NAME, CHECKSUMS_NAME):
-        if needed not in files:
-            raise StoreError(f"drive: {needed} is not in the Drive folder.")
-    ingest = json.loads(_get(session, f"{API}/{files[INGEST_NAME]['id']}", params={"alt": "media"}).content)
-    sums = parse_checksums(_get(session, f"{API}/{files[CHECKSUMS_NAME]['id']}", params={"alt": "media"}).text)
+    ingest = json.loads(_get(session, f"{API}/{_only(files, INGEST_NAME)['id']}", params={"alt": "media"}).content)
+    sums = parse_checksums(_get(session, f"{API}/{_only(files, CHECKSUMS_NAME)['id']}", params={"alt": "media"}).text)
 
     rows, problems = [], []
     for kind, name in wanted_files(ingest, tuple(also)):
         if name not in files:
             problems.append(f"{name}: not in the Drive folder")
-        elif name not in sums:
+            continue
+        if name not in sums:
             problems.append(f"{name}: not in {CHECKSUMS_NAME}")
-        elif files[name].get("sha256Checksum") and files[name]["sha256Checksum"].lower() != sums[name]:
+            continue
+        f = _pick(files[name], sums[name])
+        if f is None:
+            problems.append(f"{name}: {len(files[name])} copies in the Drive folder and none has the checksum in {CHECKSUMS_NAME}")
+        elif f.get("sha256Checksum") and f["sha256Checksum"].lower() != sums[name]:
             problems.append(f"{name}: Drive's checksum differs from {CHECKSUMS_NAME}; upload it to Drive again")
         else:
-            rows.append({"kind": kind, "name": name, "id": files[name]["id"],
-                         "bytes": int(files[name].get("size", 0)), "sha256": sums[name]})
+            rows.append({"kind": kind, "name": name, "id": f["id"],
+                         "bytes": int(f.get("size", 0)), "sha256": sums[name]})
     if problems:
         raise StoreError("drive: the copy cannot start:\n  " + "\n  ".join(problems))
 

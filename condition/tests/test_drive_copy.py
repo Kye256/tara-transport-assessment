@@ -147,7 +147,7 @@ def test_missing_file_and_missing_checksum_are_named(setup: dict) -> None:
 def test_without_the_checksum_list_nothing_happens(setup: dict) -> None:
     key = next(k for k, f in setup["drive"].files.items() if f["name"] == "checksums.sha256")
     del setup["drive"].files[key]
-    with pytest.raises(StoreError, match="checksums.sha256 is not in the Drive folder"):
+    with pytest.raises(StoreError, match="expected one checksums.sha256 in the Drive folder, found 0"):
         _copy(setup, execute=True)
     assert setup["bucket"].puts() == []
 
@@ -178,3 +178,24 @@ def test_access_token_is_sent_as_a_bearer_header(monkeypatch: pytest.MonkeyPatch
     monkeypatch.delenv("TARA_DRIVE_SERVICE_ACCOUNT_JSON", raising=False)
     monkeypatch.setenv("TARA_DRIVE_ACCESS_TOKEN", "abc")
     assert drive_copy.session_from_env().headers["Authorization"] == "Bearer abc"
+
+
+def test_a_second_copy_under_the_same_name_is_resolved_by_checksum(setup: dict, tmp_path: Path) -> None:
+    name = setup["s"]["pass_clips"][0]
+    setup["drive"].add_folder("raw", "f-raw")
+    setup["drive"].files["f-raw"]["parent"] = FOLDER
+    setup["drive"].add(name, b"the unconverted original", "f-raw")
+    setup["drive"].add("notes.txt", b"a", "f-raw")
+    setup["drive"].add("notes.txt", b"b", "f-clips")
+    _copy(setup, execute=True)
+    store.pull(setup["bucket"], BUCKET, SURVEY, tmp_path / "back")
+    assert sha256(tmp_path / "back" / "clips" / name) == sha256(Path(setup["s"]["clips_dir"]) / name)
+
+
+def test_copies_under_one_name_with_no_matching_checksum_are_refused(setup: dict) -> None:
+    name = setup["s"]["pass_clips"][0]
+    _replace(setup["drive"], name, b"one")
+    setup["drive"].add(name, b"two", "f-gpx")
+    with pytest.raises(StoreError, match="2 copies in the Drive folder and none has the checksum"):
+        _copy(setup, execute=True)
+    assert setup["bucket"].puts() == []
