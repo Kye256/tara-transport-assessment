@@ -1,4 +1,4 @@
-"""Stage 2: the camera clock is measured against GPS speed, applied when trusted, and never assumed."""
+"""Stage 2: the camera clock is measured from bends in the road, applied when trusted, and never assumed."""
 
 from __future__ import annotations
 
@@ -15,32 +15,47 @@ from condition.manifest import load_manifest
 
 from acceptance.stage02 import helpers as h
 
-LONG = 600  # seconds: long enough for several windows
+LONG = 1800  # seconds: long enough for several ten-minute windows
+
+
+def _pass(seconds: int = LONG, **kw):
+    return h.speeds(seconds, **kw), h.heading(seconds)
 
 
 @pytest.mark.parametrize("fast_s", [0, 7, -12, 60])
 def test_a_known_clock_error_is_measured(fast_s):
-    v = h.speeds(LONG)
-    r = clock.estimate_offset(*h.motion(v, fast_s), h.track(v))
+    v, psi = _pass()
+    r = clock.estimate_offset(*h.yaw(v, psi, fast_s), h.track(v, psi))
     assert r["status"] == "verified", r
     assert r["offset_s"] == pytest.approx(-fast_s, abs=0.5)
     assert 0 < r["correlation"] <= 1
-    assert len(r["windows"]) >= 3                             # the pass is checked piece by piece
-    assert all(w["offset_s"] == pytest.approx(-fast_s, abs=1.5) for w in r["windows"] if w["offset_s"] is not None)
+    assert 0 < r["margin"] <= 1                               # how far the best match stands above the next best
+    assert len(r["windows"]) >= 3                             # the pass is checked piece by piece for drift
     assert all({"start_utc", "offset_s", "correlation"} <= set(w) for w in r["windows"])
+    answered = [w for w in r["windows"] if w["offset_s"] is not None]
+    assert len(answered) >= 3
+    assert all(w["offset_s"] == pytest.approx(-fast_s, abs=1.5) for w in answered)
 
 
-@pytest.mark.parametrize("power,gain", [(1.0, 1.0), (0.4, 300.0), (1.6, 0.05)])
-def test_motion_need_not_be_proportional_to_speed(power, gain):
-    v = h.speeds(LONG)
-    r = clock.estimate_offset(*h.motion(v, 5, power=power, gain=gain), h.track(v))
+@pytest.mark.parametrize("gain", [0.01, 1.0, 300.0])
+def test_the_scale_of_the_camera_signal_does_not_matter(gain):
+    v, psi = _pass()
+    r = clock.estimate_offset(*h.yaw(v, psi, 5, gain=gain), h.track(v, psi))
     assert r["status"] == "verified" and r["offset_s"] == pytest.approx(-5, abs=0.5)
 
 
 def test_a_gps_dropout_does_not_spoil_the_measurement():
-    v = h.speeds(LONG)
-    r = clock.estimate_offset(*h.motion(v, -4), h.track(v, drop=range(200, 230)))
+    v, psi = _pass()
+    r = clock.estimate_offset(*h.yaw(v, psi, -4), h.track(v, psi, drop=range(200, 230)))
     assert r["status"] == "verified" and r["offset_s"] == pytest.approx(4, abs=0.5)
+
+
+def test_a_pass_shorter_than_one_window_is_measured_on_the_whole_pass():
+    v, psi = _pass(240)
+    # Four minutes hold few bends, so only a clean signal can be trusted; a noisy one is refused below.
+    r = clock.estimate_offset(*h.yaw(v, psi, 3, noise=0.5), h.track(v, psi))
+    assert r["status"] == "verified" and r["offset_s"] == pytest.approx(-3, abs=0.5)
+    assert r["windows"] == []                                 # nothing to compare, and none invented
 
 
 def _unverified(r: dict) -> None:
@@ -49,31 +64,44 @@ def _unverified(r: dict) -> None:
     assert isinstance(r["reason"], str) and r["reason"]
 
 
-def test_steady_speed_gives_no_answer():
-    v = h.constant(LONG)
-    _unverified(clock.estimate_offset(*h.motion(v, 0), h.track(v)))
+def test_a_short_noisy_pass_gives_no_answer():
+    v, psi = _pass(120)
+    _unverified(clock.estimate_offset(*h.yaw(v, psi, 3, noise=3.0), h.track(v, psi)))
+
+
+def test_a_straight_road_gives_no_answer():
+    v, psi = h.speeds(LONG), h.straight(LONG)
+    _unverified(clock.estimate_offset(*h.yaw(v, psi, 0), h.track(v, psi)))
 
 
 def test_video_from_another_drive_gives_no_answer():
-    _unverified(clock.estimate_offset(*h.motion(h.speeds(LONG, seed=99, stop=(300, 340)), 0), h.track(h.speeds(LONG))))
+    v = h.speeds(LONG)
+    _unverified(clock.estimate_offset(*h.yaw(v, h.heading(LONG, seed=99), 0), h.track(v, h.heading(LONG))))
 
 
 def test_an_error_beyond_the_search_range_gives_no_answer():
-    v = h.speeds(LONG)
-    _unverified(clock.estimate_offset(*h.motion(v, 300), h.track(v)))
+    v, psi = _pass()
+    _unverified(clock.estimate_offset(*h.yaw(v, psi, 300), h.track(v, psi)))
 
 
 def test_a_pass_whose_halves_disagree_gives_no_answer():
-    v = h.speeds(LONG)
-    t, m = h.motion(v, 0)
+    v, psi = _pass()
+    t, y = h.yaw(v, psi, 0)
     t = np.where(t - t[0] >= LONG / 2, t + 15, t)             # the clock jumps 15 s half way through
-    _unverified(clock.estimate_offset(t, m, h.track(v)))
+    _unverified(clock.estimate_offset(t, y, h.track(v, psi)))
+
+
+def test_a_clock_that_drifts_through_the_pass_gives_no_answer():
+    v, psi = _pass()
+    t, y = h.yaw(v, psi, 0)
+    t = t[0] + (t - t[0]) * (1 + 8.0 / LONG)                  # 8 s gained over the half hour
+    _unverified(clock.estimate_offset(t, y, h.track(v, psi)))
 
 
 def test_too_little_video_gives_no_answer():
-    v = h.speeds(LONG)
-    t, m = h.motion(v, 0)
-    _unverified(clock.estimate_offset(t[:40], m[:40], h.track(v)))   # 20 seconds
+    v, psi = _pass()
+    t, y = h.yaw(v, psi, 0)
+    _unverified(clock.estimate_offset(t[:200], y[:200], h.track(v, psi)))   # 20 seconds
 
 
 def _clock(out: Path) -> dict:
@@ -81,8 +109,8 @@ def _clock(out: Path) -> dict:
 
 
 def test_the_measured_offset_is_applied_when_frames_are_cut(tmp_path):
-    v = h.speeds(150, stop=None, floor=2.0)
-    manifest = h.write_survey(tmp_path, v, clock_fast_s=10)
+    v, psi = h.speeds(150, stop=None, floor=2.0), h.heading(150)
+    manifest = h.write_survey(tmp_path, v, psi, clock_fast_s=10)
     assert cli.main(["all", str(manifest)]) == 0
     c = _clock(tmp_path / "out")
     assert c["status"] == "verified" and c["offset_s"] == pytest.approx(-10, abs=0.5)
@@ -98,7 +126,7 @@ def test_the_measured_offset_is_applied_when_frames_are_cut(tmp_path):
 
 
 def test_an_unverified_clock_stops_the_run_unless_a_person_accepts_it(tmp_path, capsys):
-    manifest = h.write_survey(tmp_path, h.constant(90), clock_fast_s=0)
+    manifest = h.write_survey(tmp_path, h.speeds(90, stop=None, floor=2.0), h.straight(90), clock_fast_s=0)
     assert cli.main(["all", str(manifest)]) != 0
     assert "--accept-unverified-sync" in capsys.readouterr().err
     assert _clock(tmp_path / "out")["status"] == "unverified"          # the finding is still written down
@@ -110,7 +138,7 @@ def test_an_unverified_clock_stops_the_run_unless_a_person_accepts_it(tmp_path, 
 
 
 def test_frames_refuse_to_run_without_a_clock_result(tmp_path, capsys):
-    manifest = h.write_survey(tmp_path, h.speeds(150, stop=None, floor=2.0), clock_fast_s=0)
+    manifest = h.write_survey(tmp_path, h.speeds(150, stop=None, floor=2.0), h.heading(150), clock_fast_s=0)
     assert cli.main(["reference", str(manifest)]) == 0
     assert cli.main(["frames", str(manifest)]) != 0
     assert "sync" in capsys.readouterr().err
@@ -135,7 +163,8 @@ def test_real_survey_clock(tmp_path):
     for g in gpx:
         tps = parse_gpx_folder(str(g))
         clips = ingest.pass_clips(root / "clips", 3, tps)
-        r = clock.estimate_offset(*clock.motion_series(clips), tps)
-        print(g.name, {k: r[k] for k in ("status", "offset_s", "correlation", "reason")})
+        r = clock.estimate_offset(*clock.yaw_series(clips), tps)
+        print(g.name, {k: r[k] for k in ("status", "offset_s", "correlation", "margin", "reason")})
         assert r["status"] == "verified", r
         assert abs(r["offset_s"]) <= 3.0
+        assert len([w for w in r["windows"] if w["offset_s"] is not None]) >= 3
