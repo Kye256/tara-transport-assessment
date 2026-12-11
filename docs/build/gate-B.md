@@ -15,8 +15,8 @@ Changes to the file go in through a `spec/` pull request.
    Answer:
 
 3. Figure 3.1 of the MoWT 2004 manual prints the index for severity 1 as 1, 3, 3 across the
-   three extents, and the file follows the page. Is that a misprint for 1, 2, 3? (The grid below
-   it has a column for index 1-2, and nothing in the tables gives a 2.)
+   three extents, and the file follows the page. Is that a misprint for 1, 2, 3? (The other two
+   rows step by one: 2, 3, 4 and 3, 4, 5.)
 
    Answer:
 
