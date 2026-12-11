@@ -178,6 +178,7 @@ def draft_manifest_text(inventory: dict, clips_dir: Path, out_dir: Path) -> str:
     }
     header = ("# Draft manifest written by `python -m condition ingest`.\n"
               f"# Fill in before use: {', '.join(PERSON_FIELDS)} (lat and lon).\n"
+              "# Optional: road_end (lat and lon), where the road ends if the track runs on past it.\n"
               "# surface_type comes from the road inventory. Nothing here is guessed for you.\n")
     return header + yaml.safe_dump(draft, sort_keys=False)
 
@@ -203,6 +204,8 @@ def main(argv: list[str] | None = None) -> int:
     for p in inventory["passes"]:
         print(f"[ingest] {p['id']}: {len(p['clips'])} clips, {p['length_km']:.1f} km, "
               f"{len(p['gaps'])} gaps{', primary' if p['primary'] else ''}")
+    print(f"[ingest] fill in {', '.join(PERSON_FIELDS)} in {out / 'survey.draft.yaml'}; "
+          "road_end is optional, for a track that runs on past the end of the road")
     unused = sum(1 for f in inventory["files"] if f["pass"] is None)
     print(f"[ingest] {unused} of {len(inventory['files'])} files are in no pass; see {out / 'ingest.json'}")
     return 0

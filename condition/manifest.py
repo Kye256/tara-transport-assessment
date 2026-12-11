@@ -50,6 +50,8 @@ class Manifest:
     passes: tuple[Pass, ...]
     out_dir: Path
     carriageway_width_m: float | None = None
+    end_lat: float | None = None   # where the road ends; None means it runs to the end of the primary track
+    end_lon: float | None = None
     section_length_m: float = 100.0
     frame_spacing_m: float = 10.0
     image_format: str = "jpg"
@@ -96,6 +98,7 @@ def load_manifest(path: str | Path) -> Manifest:
     if len({p.id for p in passes}) != len(passes):
         raise ValueError("manifest: pass ids must be unique")
     origin = need(raw, "chainage_origin")
+    end = raw.get("road_end")
     image_format = str(raw.get("image_format", "jpg")).lower()
     if image_format not in ("jpg", "png"):
         raise ValueError("manifest: image_format must be 'jpg' or 'png'")
@@ -109,6 +112,8 @@ def load_manifest(path: str | Path) -> Manifest:
         passes=passes,
         out_dir=(base / raw.get("out_dir", "out")).resolve(),
         carriageway_width_m=raw.get("carriageway_width_m"),
+        end_lat=float(need(end, "lat", "road_end")) if end is not None else None,
+        end_lon=float(need(end, "lon", "road_end")) if end is not None else None,
         section_length_m=float(raw.get("section_length_m", 100.0)),
         frame_spacing_m=float(raw.get("frame_spacing_m", 10.0)),
         image_format=image_format,
