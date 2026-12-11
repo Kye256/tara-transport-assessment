@@ -1,0 +1,355 @@
+# Rating method for flexible (bituminous) pavements, seen from a dashcam.
+#
+# What a rater is asked, on what scale, and how the answers are turned into numbers.
+# A person with pavement knowledge reads this file before any model is asked to rate (Gate B).
+#
+# WHERE THE VALUES COME FROM, AND HOW FAR TO TRUST THEM
+# Every scale, description, weight and table below is taken from a published manual and carries
+# its table and page. They were read from machine text extracts of the PDFs, not from the pages
+# themselves, and the degree descriptions are shortened. Check each against the page at Gate B.
+# Three things in this file are NOT from a manual and are marked `tara:` where they appear:
+#   1. `dashcam`: whether a distress can be judged from forward dashcam stills. A judgement.
+#   2. `count`: a number of potholes, patches or failures. ReCAP records degree and extent only.
+#   3. Extent taken from the share of frames a distress is seen in.
+
+id: recap_flexible
+version: "0.1"
+
+sources:
+  tmh9_a:
+    title: "TMH9 Manual for visual assessment of road pavements, Part A: General (COTO, draft, May 2016)"
+    url: "https://www.transport.gov.za/wp-content/uploads/2023/02/TMH-9-Manual-for-Visual-Assessment-of-Road-Pavements-Part-A-General-CDF-May-2016.pdf"
+  recap_b:
+    title: "ReCAP Raters Guideline, Part B: Flexible pavements (Pinard et al., 2020)"
+    url: "https://www.research4cap.org/wp-content/uploads/ral/Pinardetal-CDS-2020-ReCAPRatersGuideline-PartBFlexiblePavements-ReCAP-GEN2132A-200908-compressed.pdf"
+  mowt_2004:
+    title: "Uganda MoWT Road Design Manual Vol. 3 Part IV: Pavement Rehabilitation Manual (2004)"
+    url: "https://www.uace.or.ug/wp-content/uploads/2023/03/Volume-3-Part-IV-Pavement-Rehabilitation-Manual.pdf"
+
+# Degree: how bad. tmh9_a Table A.1, p. A-3.
+degree_scale:
+  source: {doc: tmh9_a, ref: "Table A.1", page: "A-3"}
+  levels:
+    0: "No distress visible."
+    1: "Slight. Distress difficult to discern."
+    2: "Slight to warning. Distress clearly visible but not at degree 3."
+    3: "Warning. Start of secondary defects."
+    4: "Warning to severe. Secondary defects clearly visible, not yet at degree 5."
+    5: "Severe. Secondary defects well developed, or the primary defect extremely severe."
+
+# Extent: how widespread, as a share of segment length. tmh9_a Table A.2, p. A-4.
+# The manual says the percentages are a guide and are not to be read literally.
+# `up_to_percent` is the top of each band and belongs to it; under 5 is extent 1; over 50 is extent 5.
+extent_scale:
+  source: {doc: tmh9_a, ref: "Table A.2", page: "A-4"}
+  levels:
+    1: {up_to_percent: 5, top_included: false, text: "Isolated occurrence, not representative of the segment."}
+    2: {up_to_percent: 10, top_included: true, text: "Over parts of the segment, more than isolated."}
+    3: {up_to_percent: 25, top_included: true, text: "Intermittent over most of the segment, or extensive over a limited part."}
+    4: {up_to_percent: 50, top_included: true, text: "More frequent, over a major part of the segment."}
+    5: {up_to_percent: 100, top_included: true, text: "Extensive over the whole segment."}
+
+# tara: how much of the carriageway a frame shows. The rater states this for every frame.
+# A frame marked not_visible is not assessed. Every other frame is.
+road_visible: [clear, partly_hidden, mostly_hidden, not_visible]
+
+# One entry per item of recap_b Table B.1-1 (p. 1).
+#   vci_weight: recap_b Table B.5-1, p. 49. null = not in the index.
+#   dashcam (tara): yes, partly or no. Items marked no are never asked of a rater and are
+#     exported as not surveyed.
+#   count (tara): true where the rater also gives a number of separate occurrences in the section.
+#   degrees: shortened from the table named in `source`.
+distresses:
+  - id: surfacing_texture
+    name: "Surfacing texture"
+    group: surfacing
+    vci_weight: null
+    dashcam: "no"
+    dashcam_reason: "A category (coarse, medium, fine), not a degree, and not readable from stills."
+    source: {doc: recap_b, ref: "Table B.2-1", page: 2}
+  - id: surfacing_voids
+    name: "Surfacing voids"
+    group: surfacing
+    vci_weight: null
+    dashcam: "no"
+    dashcam_reason: "A category (none, few, many), judged close up."
+    source: {doc: recap_b, ref: "Table B.2-2", page: 5}
+  - id: surfacing_failures
+    name: "Surfacing failures"
+    group: surfacing
+    vci_weight: 0.7
+    dashcam: "yes"
+    dashcam_reason: "Loss of surfacing shows as a change of colour and edge; small ones are missed."
+    count: true
+    source: {doc: recap_b, ref: "Table B.2-3", page: 8}
+    degrees:
+      1: "Small areas of surfacing lost, under 50 mm across, hard to see from a moving vehicle."
+      3: "Significant failures, about 150 mm across, visible from a moving vehicle."
+      5: "Failures over large areas, over 300 mm across, or with secondary defects."
+  - id: surfacing_patching
+    name: "Surfacing patching"
+    group: surfacing
+    vci_weight: 0.7
+    dashcam: "yes"
+    dashcam_reason: "Patches differ in colour and texture from the surfacing around them."
+    count: true
+    source: {doc: recap_b, ref: "Table B.2-4", page: 10}
+    degrees:
+      1: "Patches under 100 mm across, hard to see from a moving vehicle."
+      3: "Patches about 300 mm across, visible from a moving vehicle; a few large or many small."
+      5: "Patching over large areas, over 500 mm across, or a concentration of significant patching."
+  - id: surfacing_cracks
+    name: "Surfacing cracks"
+    group: surfacing
+    vci_weight: 0.7
+    dashcam: "partly"
+    dashcam_reason: "Faint cracks (degree 1 and 2) are below what a dashcam still resolves."
+    source: {doc: recap_b, ref: "Table B.2-5", page: 11}
+    degrees:
+      1: "Faint cracks, sometimes in a star pattern."
+      3: "Distinct cracks with slight spalling; a map pattern emerging."
+      5: "Open cracks with severe spalling; map pattern complete."
+  - id: aggregate_loss
+    name: "Aggregate loss"
+    group: surfacing
+    vci_weight: 0.7
+    dashcam: "partly"
+    dashcam_reason: "Large ravelled areas show; early loss needs close inspection."
+    source: {doc: recap_b, ref: "Table B.2-6", page: 14}
+    degrees:
+      1: "Very little loss, seen only on close inspection."
+      3: "Distinct loss or disintegration in small areas."
+      5: "General loss or disintegration over large areas or of the whole layer."
+  - id: binder_condition
+    name: "Binder condition"
+    group: surfacing
+    vci_weight: 0.7
+    dashcam: "no"
+    dashcam_reason: "Judged by touch and by dislodging aggregate."
+    source: {doc: recap_b, ref: "Table B.2-8", page: 16}
+  - id: bleeding
+    name: "Bleeding or flushing"
+    group: surfacing
+    vci_weight: 0.7
+    dashcam: "partly"
+    dashcam_reason: "A wet, smooth look shows in good light; glare and real wetness look alike."
+    source: {doc: recap_b, ref: "Table B.2-9", page: 17}
+    degrees:
+      1: "Slightly rich in binder, stones still well proud."
+      3: "Rich in binder, smooth; stones visible in the binder."
+      5: "Very rich, wet look; a film of binder over the stones in the wheel paths."
+  - id: block_cracks
+    name: "Block cracks"
+    group: structural
+    vci_weight: 1.2
+    dashcam: "partly"
+    dashcam_reason: "Open cracks (about 3 mm and wider) show; faint ones do not."
+    source: {doc: recap_b, ref: "Table B.3-1", page: 20}
+    degrees:
+      1: "Faint cracks."
+      3: "Distinct open cracks, about 3 mm, with slight spalling, deformation or secondary cracking."
+      5: "Open cracks over 3 mm with significant spalling or secondary cracking, or wide open cracks over 10 mm."
+  - id: longitudinal_cracks
+    name: "Longitudinal cracks"
+    group: structural
+    vci_weight: 1.2
+    dashcam: "partly"
+    dashcam_reason: "Open cracks (about 3 mm and wider) show; faint ones do not."
+    source: {doc: recap_b, ref: "Table B.3-2", page: 22}
+    degrees:
+      1: "Faint cracks."
+      3: "Distinct open cracks, about 3 mm, with slight spalling, deformation or secondary cracking."
+      5: "Open cracks over 3 mm with significant spalling or secondary cracking, or wide open cracks over 10 mm."
+  - id: transverse_cracks
+    name: "Transverse cracks"
+    group: structural
+    vci_weight: 1.2
+    dashcam: "partly"
+    dashcam_reason: "Open cracks (about 3 mm and wider) show; faint ones do not."
+    source: {doc: recap_b, ref: "Table B.3-3", page: 24}
+    degrees:
+      1: "Faint cracks."
+      3: "Distinct open cracks, about 3 mm, with slight spalling, deformation or secondary cracking."
+      5: "Open cracks over 3 mm with spalling or secondary cracking, or wide open cracks over 10 mm."
+  - id: crocodile_cracks
+    name: "Crocodile cracks"
+    group: structural
+    vci_weight: 1.2
+    dashcam: "partly"
+    dashcam_reason: "Developed crocodile cracking shows; faint cracking in the wheel paths does not."
+    source: {doc: recap_b, ref: "Table B.3-4", page: 26}
+    degrees:
+      1: "Faint cracks in the wheel paths, seen only on close inspection."
+      3: "Distinct cracks, about 3 mm, with slight deformation, pumping or spalling of the edges."
+      5: "Open cracks over 3 mm with severe deformation or pumping and extensive spalling, spreading outside the wheel paths."
+  - id: pumping
+    name: "Pumping"
+    group: structural
+    vci_weight: 1.2
+    dashcam: "partly"
+    dashcam_reason: "Fines beside cracks show when extensive and dry; degree 1 needs close inspection."
+    source: {doc: recap_b, ref: "Table B.3-5", page: 28}
+    degrees:
+      1: "Faintly visible on close inspection."
+      3: "Clearly visible from a vehicle, with slight or no deformation."
+      5: "Extensive fines alongside cracks, or severe deformation at the cracks."
+  - id: rutting
+    name: "Rutting"
+    group: structural
+    vci_weight: 2.0
+    dashcam: "no"
+    dashcam_reason: "Degree is a depth in millimetres (5, 10 to 15, 30), which stills cannot measure."
+    source: {doc: recap_b, ref: "Table B.3-6", page: 30}
+  - id: undulation
+    name: "Undulations or settlements"
+    group: structural
+    vci_weight: 1.2
+    dashcam: "no"
+    dashcam_reason: "Judged by the ride and the speed that can be held, not by sight."
+    source: {doc: recap_b, ref: "Table B.3-7", page: 32}
+  - id: shoving
+    name: "Shoving"
+    group: structural
+    vci_weight: 1.2
+    dashcam: "partly"
+    dashcam_reason: "Mounding and broken surfacing show; depression depth cannot be measured."
+    source: {doc: recap_b, ref: "Table B.3-8", page: 34}
+    degrees:
+      1: "Minor depression under 30 mm; shoving starting."
+      3: "Visible depression about 50 mm, cracked surfacing, obvious mounding."
+      5: "Severe; surfacing and base lost; depression over 90 mm."
+  - id: patching
+    name: "Patching"
+    group: structural
+    vci_weight: 1.2
+    dashcam: "yes"
+    dashcam_reason: "Patches differ in colour and texture from the surfacing around them."
+    count: true
+    source: {doc: recap_b, ref: "Table B.3-9", page: 36}
+    note: "Degree is the average size of the patches. A failed patch is rated as a pothole or as cracking. Distress inside a patch is rated separately."
+    degrees:
+      1: "Patches under 0.5 m2."
+      3: "Patches about 2 m2."
+      5: "Patches over 10 m2."
+  - id: potholes
+    name: "Potholes"
+    group: structural
+    vci_weight: 1.2
+    dashcam: "yes"
+    dashcam_reason: "Potholes show; depth is judged from shadow and is the weak part."
+    count: true
+    source: {doc: recap_b, ref: "Table B.3-10", page: 38}
+    note: "A pothole that has been patched is rated under patching."
+    degrees:
+      1: "Under 250 mm across and under 25 mm deep."
+      3: "Over 250 mm across and over 50 mm deep."
+      5: "Over 500 mm across and of serious depth (over 75 mm), or with severe secondary defects."
+  - id: roughness
+    name: "Roughness"
+    group: functional
+    vci_weight: 2.0
+    dashcam: "no"
+    dashcam_reason: "Riding quality is felt or measured, not seen."
+    source: {doc: recap_b, ref: "Table B.5-1", page: 49}
+  - id: skid_resistance
+    name: "Skid resistance"
+    group: functional
+    vci_weight: 1.0
+    dashcam: "no"
+    dashcam_reason: "Not visible."
+    source: {doc: recap_b, ref: "Table B.5-1", page: 49}
+  - id: surface_drainage
+    name: "Surface drainage"
+    group: functional
+    vci_weight: 1.2
+    dashcam: "no"
+    dashcam_reason: "A judgement of whether water can run off, which a forward still does not support. Review at Gate B."
+    source: {doc: recap_b, ref: "Table B.4-3", page: 41}
+  - id: unpaved_shoulders
+    name: "Unpaved shoulders"
+    group: functional
+    vci_weight: 1.2
+    dashcam: "no"
+    dashcam_reason: "A judgement of whether a vehicle can stop on the shoulder safely. Shoulders are in view, so review at Gate B."
+    source: {doc: recap_b, ref: "Table B.4-4", page: 42}
+  - id: edge_break
+    name: "Edge break"
+    group: functional
+    vci_weight: 0.7
+    dashcam: "partly"
+    dashcam_reason: "The near edge shows; the far edge is often hidden or too distant."
+    source: {doc: recap_b, ref: "Table B.4-5", page: 43}
+    degrees:
+      1: "Under 50 mm of the edge broken away."
+      3: "About 150 mm."
+      5: "Over 300 mm; a hazard to traffic."
+  - id: short_transverse_cracks
+    name: "Short transverse edge cracks"
+    group: functional
+    vci_weight: 0.7
+    dashcam: "no"
+    dashcam_reason: "Listed in Table B.5-1 as Short Transverse Cracks; its degree table was not read. Not asked until it is."
+    source: {doc: recap_b, ref: "Table B.5-1", page: 49}
+  - id: edge_drop_off
+    name: "Edge drop-off"
+    group: functional
+    vci_weight: 0.7
+    dashcam: "partly"
+    dashcam_reason: "A step at the edge shows by its shadow; its height is a rough judgement."
+    source: {doc: recap_b, ref: "Table B.4-6", page: 45}
+    note: "The table gives over 300 mm for degree 5 and the caption of Figure B.4-3 gives over 100 mm. The table is followed here; settle at Gate B."
+    degrees:
+      1: "Under 50 mm; slight."
+      3: "About 75 mm; moderate."
+      5: "Over 300 mm; severe, a hazard."
+
+# Visual Condition Index. recap_b section B.5, p. 48; weights Table B.5-1, p. 49;
+# categories Table B.5-2, pp. 49-50.
+#   VCI = 100 x (1 - C x sum(F)),  F = degree x extent x weight,  C = 1 / sum(F at degree 5, extent 5)
+# The published index sums over every weighted item. From a dashcam only some can be rated, so
+# what this system reports is a partial index over the items rated. It is labelled as partial,
+# gets no category, and is not comparable with a full VCI.
+vci:
+  source: {doc: recap_b, ref: "Section B.5", page: 48}
+  max_degree: 5
+  max_extent: 5
+  categories:   # lowest value of each, from Table B.5-2
+    - {name: "Very good", from: 85}
+    - {name: "Good", from: 70}
+    - {name: "Moderate", from: 50}
+    - {name: "Poor", from: 30}
+    - {name: "Very poor", from: 0}
+
+# Uganda damage index Is, 1 (best) to 7. mowt_2004 section 3.2 (p. 3.1) and Figure 3.1 (p. 3.2).
+# The flow chart: cracking gives If and deformation gives Id from severity (1 to 3) and extent;
+# the grid gives a first index from If and Id; repairs add a correction.
+is_index:
+  source: {doc: mowt_2004, ref: "Figure 3.1", page: "3.2"}
+  extent_bands_percent: [10, 50]        # 0 to 10, 10 to 50, over 50
+  # index[severity] = [extent 0 to 10, 10 to 50, over 50]; no damage gives 0
+  index:
+    1: [1, 2, 3]
+    2: [2, 3, 4]
+    3: [3, 4, 5]
+  # first index: rows by Id, columns by If, both grouped 0, 1-2, 3, 4-5
+  groups: [[0], [1, 2], [3], [4, 5]]
+  first_index:
+    - [1, 2, 3, 4]
+    - [3, 3, 4, 5]
+    - [4, 5, 5, 6]
+    - [5, 6, 7, 7]
+  # correction[severity] = [extent 0 to 10, 10 to 50, over 50]
+  repairs_correction:
+    1: [0, 0, 0]
+    2: [0, 0, 1]
+    3: [0, 1, 1]
+  maximum: 7
+  # How a degree (0 to 5) becomes a severity (1 to 3) is not published in what was read.
+  # The severity definitions are in Appendix B of the manual, which the public copy lacks.
+  # Until they are read and a rule is written here, Is is reported as not derived.
+  severity_from_degree: null
+  blocked: "MoWT 2004 Appendix B (severity 1 to 3 for cracking, deformation and repairs) not obtained."
+
+# Roughness is never measured here. An IRI band may be estimated from the ratings once a formula
+# has been fitted on calibration data. None exists yet, so none is listed and none is applied.
+iri_formulas: []
