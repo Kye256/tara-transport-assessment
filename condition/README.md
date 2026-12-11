@@ -67,7 +67,7 @@ venv/bin/python -m condition.drive_copy <drive folder id> --survey-id <id> --exe
   before it is accepted, and the verified copies go through the same `store push` as any other.
 - The dry run downloads only the two small text files, compares Drive's own checksums with the
   list, and prints what would be copied.
-- Drive access comes from the environment: `TARA_DRIVE_SERVICE_ACCOUNT_JSON` (a service account
+- Drive access comes from the environment: `TARA_DRIVE_SERVICE_ACCOUNT_JSON` (the JSON key, or base64 of it, of a service account
   the folder is shared with as Viewer, which can read that folder only) or
   `TARA_DRIVE_ACCESS_TOKEN` (a short-lived token with the `drive.readonly` scope). The store
   variables must hold a key that can write.

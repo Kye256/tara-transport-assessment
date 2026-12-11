@@ -19,13 +19,15 @@ small text files, and nothing is sent.
 Drive access comes from the environment and nowhere else. Set one of:
 
 * ``TARA_DRIVE_SERVICE_ACCOUNT_JSON``: the JSON key of a service account the folder is shared
-  with as Viewer. It can read that folder only.
+  with as Viewer, as the JSON itself or as base64 of it. It can read that folder only.
 * ``TARA_DRIVE_ACCESS_TOKEN``: a short-lived OAuth access token with the ``drive.readonly`` scope.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import hashlib
 import json
 import os
@@ -55,16 +57,34 @@ def session_from_env() -> requests.Session:
     if key:
         from google.auth.transport.requests import AuthorizedSession
         from google.oauth2 import service_account
-        try:
-            info = json.loads(key)
-        except json.JSONDecodeError as e:
-            raise StoreError("drive: TARA_DRIVE_SERVICE_ACCOUNT_JSON is not valid JSON.") from e
+        info = _key_info(key)
         return AuthorizedSession(service_account.Credentials.from_service_account_info(info, scopes=[SCOPE]))
     if token:
         s = requests.Session()
         s.headers["Authorization"] = f"Bearer {token}"
         return s
     raise StoreError("drive: set TARA_DRIVE_SERVICE_ACCOUNT_JSON or TARA_DRIVE_ACCESS_TOKEN.")
+
+
+def _key_info(value: str) -> dict:
+    """The service account key from its setting: the JSON itself, or that JSON encoded as base64.
+
+    Base64 is accepted because a settings field may not keep a value that spans several lines.
+    """
+    text = value.strip()
+    if not text.startswith("{"):
+        try:
+            text = base64.b64decode(text, validate=True).decode("utf-8")
+        except (binascii.Error, UnicodeDecodeError) as e:
+            raise StoreError("drive: TARA_DRIVE_SERVICE_ACCOUNT_JSON is neither JSON nor base64 of JSON.") from e
+    try:
+        info = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise StoreError("drive: TARA_DRIVE_SERVICE_ACCOUNT_JSON is not valid JSON.") from e
+    if not isinstance(info, dict) or "client_email" not in info or "private_key" not in info:
+        raise StoreError("drive: TARA_DRIVE_SERVICE_ACCOUNT_JSON is not a service account key "
+                         "(no client_email or private_key).")
+    return info
 
 
 def _get(session, url: str, **kwargs):
