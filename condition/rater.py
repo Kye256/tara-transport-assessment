@@ -143,9 +143,28 @@ def actual_cost_usd(model: str, input_tokens: int, output_tokens: int) -> float:
     return (input_tokens * price["input"] + output_tokens * price["output"]) / 1e6 * P.RATING_BATCH_PRICE_FACTOR
 
 
-def batch_bytes(requests: list[dict]) -> int:
-    """Size of the batch body as JSON, which the Batches API limits to RATING_MAX_BATCH_BYTES."""
-    return len(json.dumps({"requests": requests}, separators=(",", ":")).encode("utf-8"))
+def request_bytes(request: dict) -> int:
+    """Size of one request's parameters as compact JSON, in bytes."""
+    return len(json.dumps(request, separators=(",", ":")).encode("utf-8"))
+
+
+def split_batches(sizes: list[int], budget_bytes: int | None = None,
+                  max_requests: int | None = None) -> list[list[int]]:
+    """Group requests, in order, into batches under a byte budget. Returns lists of indices into ``sizes``."""
+    budget = P.RATING_BATCH_BUDGET_BYTES if budget_bytes is None else budget_bytes
+    most = P.RATING_MAX_BATCH_REQUESTS if max_requests is None else max_requests
+    out: list[list[int]] = []
+    held = 0
+    for i, size in enumerate(sizes):
+        if size > budget:
+            raise RaterError(f"request {i} is {size / 1e6:.1f} MB and does not fit in one batch "
+                             f"(budget {budget / 1e6:.0f} MB)")
+        if not out or held + size > budget or len(out[-1]) >= most:
+            out.append([])
+            held = 0
+        out[-1].append(i)
+        held += size
+    return out
 
 
 def _run_dir(out_dir: str | Path, run_id: str) -> Path:
@@ -158,21 +177,19 @@ def _ledger(out_dir: str | Path) -> Ledger:
     return Ledger(Path(out_dir) / "ratings" / "ledger.jsonl")
 
 
+def _write_record(run_dir: Path, record: dict) -> None:
+    run_dir.mkdir(parents=True, exist_ok=True)
+    tmp = run_dir / "run.json.tmp"
+    tmp.write_text(json.dumps(record, indent=2), encoding="utf-8")
+    tmp.replace(run_dir / "run.json")
+
+
 def run(out_dir: str | Path, method: Method, prompt: Prompt, job_list: list[dict], model: str, run_id: str,
         cap_usd: float | None = None, execute: bool = False, client: Any = None) -> dict[str, Any]:
-    """Plan a rating run and, only with ``execute``, send it as one batch. Returns the run record.
-
-    Writes ``ratings/<run_id>/run.json``. Every request is built either way, so a frame that would
-    be resized or does not match its hash stops a dry run too. Without ``execute`` nothing is sent
-    and the ledger is not touched. A run too large for one batch (RATING_MAX_BATCH_BYTES) raises
-    RaterError either way. With it, ``cap_usd`` is required, the cost ceiling is reserved in
-    ``ratings/ledger.jsonl`` (CapExceeded if it does not fit) and one batch is created. A run id that
-    already has a batch is never sent again. If creating the batch fails after the reservation, the
-    reservation stays: it is not known whether anything was billed.
-    """
+    """Plan a rating run and, only with ``execute``, send it as one or more batches. Returns the run record."""
     run_dir = _run_dir(out_dir, run_id)
     record_path = run_dir / "run.json"
-    if record_path.exists() and json.loads(record_path.read_text(encoding="utf-8")).get("batch_id"):
+    if record_path.exists() and json.loads(record_path.read_text(encoding="utf-8")).get("executed"):
         raise RaterError(f"run {run_id} was already sent; collect it, or choose another run id")
     _check_model(model)
     if not job_list:
@@ -183,28 +200,41 @@ def run(out_dir: str | Path, method: Method, prompt: Prompt, job_list: list[dict
         raise RaterError("a paid run needs --cap-usd, the most all runs in this ledger may cost")
     if execute and client is None:
         raise RaterError("a paid run needs an API client")
-    requests = [{"custom_id": j["custom_id"], "params": build_request(method, prompt, j, model, out_dir)}
-                for j in job_list]
-    size = batch_bytes(requests)
-    if len(requests) > P.RATING_MAX_BATCH_REQUESTS or size > P.RATING_MAX_BATCH_BYTES:
-        raise RaterError(f"{len(requests)} requests of {size / 1e6:.0f} MB do not fit in one batch (at most "
-                         f"{P.RATING_MAX_BATCH_REQUESTS} requests and {P.RATING_MAX_BATCH_BYTES / 1e6:.0f} MB); "
-                         "rate fewer sections per run")
+    # First pass: every request is built and measured, then let go, so a bad frame stops the run before any spend.
+    sizes = [request_bytes(build_request(method, prompt, j, model, out_dir)) for j in job_list]
+    groups = split_batches(sizes)
+    batches = [{"batch_id": None, "custom_ids": [job_list[i]["custom_id"] for i in g],
+                "bytes": sum(sizes[i] for i in g)} for g in groups]
     ceiling = cost_ceiling_usd(prompt, job_list, model)
     record: dict[str, Any] = {
         "run_id": run_id, "model": model,
         "prompt_version": prompt.version, "prompt_sha256": prompt.sha256,
         "method_id": method.id, "method_version": method.version, "method_sha256": method.sha256,
         "requests": len(job_list), "frames": sum(len(j["frames"]) for j in job_list),
-        "batch_bytes": size, "cost_ceiling_usd": round(ceiling, 4), "cap_usd": cap_usd,
-        "executed": False, "batch_id": None, "jobs": job_list,
+        "batch_bytes": sum(sizes), "cost_ceiling_usd": round(ceiling, 4), "cap_usd": cap_usd,
+        "executed": False, "incomplete": False, "batch_id": None, "batches": batches, "jobs": job_list,
     }
-    if execute:
-        _ledger(out_dir).reserve(run_id, ceiling, cap_usd, model=model, requests=len(job_list))
-        batch = client.messages.batches.create(requests=requests)
-        record.update(executed=True, batch_id=batch.id)
-    run_dir.mkdir(parents=True, exist_ok=True)
-    record_path.write_text(json.dumps(record, indent=2), encoding="utf-8")
+    if not execute:
+        _write_record(run_dir, record)
+        return record
+    _ledger(out_dir).reserve(run_id, ceiling, cap_usd, model=model, requests=len(job_list))
+    record.update(executed=True, incomplete=True)
+    _write_record(run_dir, record)
+    for n, group in enumerate(groups):
+        try:
+            requests = [{"custom_id": job_list[i]["custom_id"],
+                         "params": build_request(method, prompt, job_list[i], model, out_dir)} for i in group]
+            batch = client.messages.batches.create(requests=requests)
+        except Exception as e:
+            raise RaterError(f"run {run_id}: {n} of {len(groups)} batches were sent, then: {e}. The run is recorded "
+                             "as incomplete and is never sent again; collect what was sent") from e
+        finally:
+            requests = None
+        batches[n]["batch_id"] = batch.id
+        record["batch_id"] = batches[0]["batch_id"]
+        _write_record(run_dir, record)
+    record["incomplete"] = False
+    _write_record(run_dir, record)
     return record
 
 
@@ -260,40 +290,52 @@ def row_from_result(method: Method, record: dict, job: dict, run_id: str, result
 
 
 def collect(out_dir: str | Path, method: Method, prompt: Prompt, run_id: str, client: Any) -> dict[str, Any] | None:
-    """Fetch a finished batch, write ``ratings/<run_id>/ratings.jsonl`` and settle the ledger.
-
-    Returns None while the batch is still running. Otherwise one row per job, in job order: a rated
-    row, or a failed row naming the failure. A job the batch says nothing about is ``no_result``.
-    Raises RaterError for a dry run, a run already collected, or a prompt or method that changed
-    since the run was sent.
-    """
+    """Fetch a run whose batches have all ended, write ``ratings.jsonl`` and settle the ledger once."""
     run_dir = _run_dir(out_dir, run_id)
     record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
-    if not record.get("batch_id"):
+    if not record.get("executed"):
         raise RaterError(f"run {run_id} was a dry run; nothing was sent, so there is nothing to collect")
     if (run_dir / "ratings.jsonl").exists():
         raise RaterError(f"run {run_id} was already collected into {run_dir / 'ratings.jsonl'}")
     if prompt.sha256 != record["prompt_sha256"] or method.sha256 != record["method_sha256"]:
         raise RaterError(f"the prompt or the method file changed since run {run_id} was sent; "
                          "collect it with the versions it was sent with")
-    if client.messages.batches.retrieve(record["batch_id"]).processing_status != "ended":
-        return None
+    sent = [b for b in record["batches"] if b["batch_id"]]
+    for b in sent:
+        if client.messages.batches.retrieve(b["batch_id"]).processing_status != "ended":
+            return None
     by_id = {j["custom_id"]: j for j in record["jobs"]}
     rows: dict[str, dict] = {}
-    for result in client.messages.batches.results(record["batch_id"]):
-        job = by_id.get(result.custom_id)
-        if job is None:
-            raise RaterError(f"batch {record['batch_id']} returned {result.custom_id!r}, which run {run_id} never sent")
-        rows[result.custom_id] = row_from_result(method, record, job, run_id, result)
-    ordered = [rows.get(cid) or _failed(record, job, run_id, "no_result", "the batch returned nothing for this request")
-               for cid, job in by_id.items()]
+    for b in sent:
+        mine = set(b["custom_ids"])
+        for result in client.messages.batches.results(b["batch_id"]):
+            if result.custom_id not in mine:
+                raise RaterError(f"batch {b['batch_id']} returned {result.custom_id!r}, which run {run_id} "
+                                 "did not send in that batch")
+            rows[result.custom_id] = row_from_result(method, record, by_id[result.custom_id], run_id, result)
+    unsent = {cid for b in record["batches"] if not b["batch_id"] for cid in b["custom_ids"]}
+    ordered = []
+    for cid, job in by_id.items():
+        if cid in unsent:
+            ordered.append(_failed(record, job, run_id, "not_sent", "the run stopped before this request's batch was sent"))
+        else:
+            ordered.append(rows.get(cid) or _failed(record, job, run_id, "no_result",
+                                                    "the batch returned nothing for this request"))
     with open(run_dir / "ratings.jsonl", "w", encoding="utf-8") as f:
         for row in ordered:
             f.write(json.dumps(row) + "\n")
     cost = sum(r.get("cost_usd", 0.0) for r in ordered)
     rated = sum(r["status"] == "rated" for r in ordered)
+    failures: dict[str, int] = {}
+    for r in ordered:
+        if r["status"] == "failed":
+            failures[r["failure"]] = failures.get(r["failure"], 0) + 1
+    out_tokens = [r["usage"]["output_tokens"] for r in ordered if "usage" in r]
+    out_rated = [r["usage"]["output_tokens"] for r in ordered if r["status"] == "rated"]
     _ledger(out_dir).settle(run_id, cost, rated=rated, failed=len(ordered) - rated)
-    return {"run_id": run_id, "rated": rated, "failed": len(ordered) - rated, "cost_usd": round(cost, 4)}
+    return {"run_id": run_id, "rated": rated, "failed": len(ordered) - rated, "failures": failures,
+            "max_output_tokens": max(out_tokens) if out_tokens else None,
+            "max_output_tokens_rated": max(out_rated) if out_rated else None, "cost_usd": round(cost, 4)}
 
 
 def main(argv: list[str]) -> int:
@@ -343,9 +385,9 @@ def main(argv: list[str]) -> int:
         job_list, empty = jobs(frames.read_frames_csv(m.out_dir / "frames.csv"),
                                m.section_length_m, m.frame_spacing_m, chosen)
         record = run(m.out_dir, method, prompt, job_list, a.model, a.run_id, a.cap_usd, a.execute, client)
-        sent = f"sent as batch {record['batch_id']}" if record["executed"] else "DRY RUN, nothing sent"
+        sent = f"sent, first batch {record['batch_id']}" if record["executed"] else "DRY RUN, nothing sent"
         print(f"[rate] {a.run_id}: {record['requests']} requests to {a.model}, {record['frames']} frames, "
-              f"{record['batch_bytes'] / 1e6:.0f} MB, at most ${record['cost_ceiling_usd']:.2f} by batch; {len(empty)} section passes have no usable "
+              f"{record['batch_bytes'] / 1e6:.0f} MB in {len(record['batches'])} batch{'' if len(record['batches']) == 1 else 'es'}, at most ${record['cost_ceiling_usd']:.2f} by batch; {len(empty)} section passes have no usable "
               f"frame; {sent}")
     except (RaterError, ValueError, RuntimeError, FileNotFoundError) as e:
         print(f"ERROR: {e}", file=sys.stderr)

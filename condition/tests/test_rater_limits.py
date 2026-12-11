@@ -33,7 +33,7 @@ def test_a_batch_over_the_size_limit_is_refused_and_nothing_is_reserved(tmp_path
     job_list = _jobs(tmp_path)
     created = []
     client = NS(messages=NS(batches=NS(create=lambda requests: created.append(requests))))
-    monkeypatch.setattr(P, "RATING_MAX_BATCH_BYTES", 1000)
+    monkeypatch.setattr(P, "RATING_BATCH_BUDGET_BYTES", 1000)
     with pytest.raises(rater.RaterError, match="one batch"):
         rater.run(tmp_path, method, prompt, job_list, "claude-opus-5-5", "big", cap_usd=50.0, execute=True, client=client)
     assert created == [] and not (tmp_path / "ratings").exists()
