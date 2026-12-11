@@ -8,8 +8,9 @@
 # its table and page. The ReCAP guideline (recap_b) was read from the PDF itself on 11 December
 # 2026: its weights, formula, worked example and the degree tables for failures, patching, cracks,
 # rutting, shoving, potholes and the edges were checked. The MoWT manual was read from the PDF
-# the same day: Figure 3.1 (p. 3.2) and Appendix A. TMH9 Part A was read only as a machine text
-# extract. Degree descriptions are shortened. Gate B checks the rest.
+# the same day: Figure 3.1 (p. 3.2) and Appendix A. So was TMH9 Part A: Tables A.1 and A.2 match
+# this file. Degree descriptions are shortened, and some ReCAP degree tables (aggregate loss,
+# bleeding, the crack types, pumping) were checked only against a text extract. Gate B checks those.
 # Three things in this file are NOT from a manual and are marked `tara:` where they appear:
 #   1. `dashcam`: whether a distress can be judged from forward dashcam stills. A judgement.
 #   2. `count`: a number of potholes, patches or failures. ReCAP records degree and extent only.

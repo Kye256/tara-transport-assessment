@@ -28,9 +28,9 @@ become quantities, a rating for a longer segment and an index. No model is calle
 
 ### What the manuals did not give, stated plainly
 
-1. **One of the three manuals was read as a machine text extract, not as pages.** The hosts are
-   closed to the session that wrote this brief. The ReCAP guideline and the MoWT manual were
-   later supplied as PDFs and checked first hand (11 December 2026). TMH9 Part A was not. A first
+1. **The manuals were first read as machine text extracts, not as pages.** The hosts are closed
+   to the session that wrote this brief. All three were later supplied as PDFs and checked first
+   hand (11 December 2026); TMH9 Tables A.1 and A.2 and the ReCAP weights match. A first
    version of this specification filled one cell of Figure 3.1 from the pattern of the table and
    got it wrong: the page prints severity 1 as 1, 3, 3, and the page is now followed. Degree
    descriptions are shortened. Gate B checks the file against the pages.
