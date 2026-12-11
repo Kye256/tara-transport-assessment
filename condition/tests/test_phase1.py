@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 import yaml
 
-from condition import cli, frames, reference, sync, views
+from condition import cli, clock, frames, reference, sync, views
 from condition.manifest import Crop, load_manifest
 from condition.tests import conftest as syn
 from video.gps_utils import parse_gpx_folder
@@ -45,18 +45,14 @@ def test_sections_are_fixed_length_and_shared(survey):
     assert ch[0] == pytest.approx(250, abs=1.0) and off[0] < 1.0
 
 
-def test_stop_check_verifies_good_clock_and_catches_bad(survey, tmp_path):
+def test_clock_is_unconfirmed_on_a_straight_road(survey):
     m = load_manifest(survey)
     p = m.primary_pass
     tps = parse_gpx_folder(str(p.gpx))
-    good = sync.stop_check(sync.probe_clips(p.clips_dir, m.camera.utc_offset_hours), tps)
-    assert good["status"] == "verified" and abs(good["residual_s"]) <= 1
-    syn.write_video(tmp_path / "late", syn.T_OUT, reverse=False, clock_error_s=10)
-    bad = sync.stop_check(sync.probe_clips(tmp_path / "late", m.camera.utc_offset_hours), tps)
-    assert bad["status"] == "failed" and abs(abs(bad["residual_s"]) - 10) <= 1
+    # The synthetic road has no bends, so the clock cannot be confirmed from the footage.
+    got = clock.check_clock(*clock.yaw_series(sync.probe_clips(p.clips_dir, m.camera.utc_offset_hours)), tps)
+    assert got["status"] == "unconfirmed" and got["measured_offset_s"] is None and got["reason"]
     # Wrong time zone in the manifest: the video is nowhere near the GPX, which is an error, not a guess.
-    with pytest.raises(sync.SyncError, match="utc_offset_hours"):
-        sync.stop_check(sync.probe_clips(p.clips_dir, 3), tps)
     with pytest.raises(sync.SyncError, match="utc_offset_hours"):
         sync.clips_for_pass(sync.probe_clips(p.clips_dir, 3), tps)
 
@@ -74,11 +70,11 @@ def test_passes_can_share_one_clips_folder(survey, tmp_path):
     d["out_dir"] = str(tmp_path / "out")
     p = tmp_path / "survey.yaml"
     p.write_text(yaml.safe_dump(d))
-    assert cli.main(["all", str(p)]) == 0
+    assert cli.main(["all", str(p), "--accept-unconfirmed-clock"]) == 0
     cov = json.load(open(tmp_path / "out" / "coverage.json"))
     assert cov["return"]["ok"] == 50 and cov["outbound"]["ok"] == 39
     rep = json.load(open(tmp_path / "out" / "sync.json"))["passes"]
-    assert all(len(v["clips"]) == 1 and v["stop_check"]["status"] == "verified" for v in rep.values())
+    assert all(len(v["clips"]) == 1 and v["clock"]["accepted_unconfirmed"] is True for v in rep.values())
 
 
 def test_views_never_resample_and_enforce_budget():
@@ -99,7 +95,7 @@ def test_views_never_resample_and_enforce_budget():
 def test_full_run_extracts_right_frames_and_reports_gaps(survey):
     m = load_manifest(survey)
     shutil.rmtree(m.out_dir, ignore_errors=True)
-    assert cli.main(["all", str(survey)]) == 0
+    assert cli.main(["all", str(survey), "--accept-unconfirmed-clock"]) == 0
     rows = frames.read_frames_csv(m.out_dir / "frames.csv")
     assert len(rows) == 2 * 50  # one target per 10 m, per pass
     ret = [r for r in rows if r["pass_id"] == "return"]
@@ -118,17 +114,18 @@ def test_full_run_extracts_right_frames_and_reports_gaps(survey):
         assert abs(got_m - float(r["target_chainage_m"])) <= 10, r
     cov = json.load(open(m.out_dir / "coverage.json"))
     assert cov["return"]["ok"] == 50 and cov["outbound"]["no_gps"] == len(gap)
-    assert json.load(open(m.out_dir / "sync.json"))["passes"]["return"]["stop_check"]["status"] == "verified"
+    assert json.load(open(m.out_dir / "sync.json"))["passes"]["return"]["clock"]["accepted_unconfirmed"] is True
     assert (m.out_dir / "sheets" / "index.html").exists()
     assert (m.out_dir / "sheets" / "return" / "0_200.jpg").exists()
 
 
-def test_cli_stops_on_failed_sync(survey, tmp_path):
+def test_cli_stops_on_unconfirmed_clock(survey, tmp_path, capsys):
     d = yaml.safe_load(survey.read_text())
-    late = syn.write_video(tmp_path / "late", syn.T_OUT, reverse=False, clock_error_s=10).parent
-    d["passes"] = [{"id": "return", "clips_dir": str(late), "gpx": str(survey.parent / "return.gpx"), "primary": True}]
+    d["passes"] = [{"id": "return", "clips_dir": str(survey.parent / "clips_return"),
+                    "gpx": str(survey.parent / "return.gpx"), "primary": True}]
     d["out_dir"] = str(tmp_path / "out")
     p = tmp_path / "survey.yaml"
     p.write_text(yaml.safe_dump(d))
-    assert cli.main(["all", str(p)]) == 1
+    assert cli.main(["all", str(p)]) != 0
+    assert "--accept-unconfirmed-clock" in capsys.readouterr().err
     assert not (tmp_path / "out" / "frames.csv").exists()
