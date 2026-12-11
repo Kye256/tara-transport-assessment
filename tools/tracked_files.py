@@ -1,0 +1,108 @@
+"""Fail when survey material is tracked in this repository.
+
+The repository is public. Footage, GPS tracks, frames and the files that
+describe a real survey must never be committed. ``.gitignore`` stops an
+accidental ``git add``; this check stops a forced one, and runs on every push
+and pull request.
+
+Run: ``python tools/tracked_files.py`` (exit 0 when clean, 1 with a list).
+Uses only the standard library.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import subprocess
+import sys
+from pathlib import Path
+
+MAX_BYTES = 10 * 1024 * 1024
+
+# Checked against the lower-cased path, so upper-case extensions are caught.
+FORBIDDEN_EXTENSIONS: dict[str, str] = {
+    ".mp4": "video", ".mov": "video", ".avi": "video", ".mkv": "video", ".mts": "video",
+    ".gpx": "GPS track", ".kml": "GPS track", ".kmz": "GPS track", ".fit": "GPS track",
+    ".nmea": "GPS track", ".tcx": "GPS track",
+    ".jpg": "image frame", ".jpeg": "image frame",
+}
+FORBIDDEN_NAMES: dict[str, str] = {
+    "ingest.json": "survey inventory",
+    "sync.json": "clock sync result",
+    "store-manifest.json": "store manifest",
+    "survey.yaml": "survey manifest",
+    "survey.draft.yaml": "survey manifest",
+    ".env": "environment file",
+}
+FORBIDDEN_PATTERNS: dict[str, str] = {
+    "video_pass_*.csv": "clock signal export",
+    "gps_pass_*.csv": "clock signal export",
+    ".env.*": "environment file",
+}
+FORBIDDEN_FOLDERS: dict[str, str] = {
+    "data/namungoonakakiri/": "survey folder",
+    "data/surveys/": "survey folder",
+    "condition-signals/": "clock signal export",
+    "out/": "condition engine output",
+}
+
+
+def tracked_files(root: Path) -> list[str]:
+    """Paths git tracks under ``root``. Raises if ``root`` is not a git work tree."""
+    done = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z"], capture_output=True, check=False)
+    if done.returncode != 0:
+        raise RuntimeError(
+            f"git ls-files failed in {root}: {done.stderr.decode(errors='replace').strip()}")
+    return [p for p in done.stdout.decode("utf-8", errors="surrogateescape").split("\0") if p]
+
+
+def reason_for(path: str) -> str | None:
+    """Why ``path`` may not be tracked, judged by its name alone, or None if it may."""
+    low = path.lower()
+    name = low.rsplit("/", 1)[-1]
+    for folder, why in FORBIDDEN_FOLDERS.items():
+        if low.startswith(folder):
+            return why
+    if name in FORBIDDEN_NAMES:
+        return FORBIDDEN_NAMES[name]
+    for pattern, why in FORBIDDEN_PATTERNS.items():
+        if fnmatch.fnmatchcase(name, pattern):
+            return why
+    for ext, why in FORBIDDEN_EXTENSIONS.items():
+        if name.endswith(ext):
+            return why
+    return None
+
+
+def violations(root: Path) -> list[str]:
+    """One ``path: reason`` line for every tracked file that must not be in the repository."""
+    root = Path(root)
+    found = []
+    for path in tracked_files(root):
+        why = reason_for(path)
+        if why is None:
+            full = root / path
+            if full.is_file() and full.stat().st_size > MAX_BYTES:
+                why = f"larger than {MAX_BYTES // (1024 * 1024)} MB"
+        if why is not None:
+            found.append(f"{path}: {why}")
+    return found
+
+
+def main() -> int:
+    """Print violations and return the exit code."""
+    root = Path(__file__).resolve().parent.parent
+    found = violations(root)
+    if found:
+        print("Survey material must not be tracked in this public repository:")
+        for line in found:
+            print(f"  {line}")
+        print("Remove with `git rm --cached <path>`. If it was pushed, tell the repository owner:")
+        print("it stays in the history until that is rewritten.")
+        return 1
+    print("tracked files: clean")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
