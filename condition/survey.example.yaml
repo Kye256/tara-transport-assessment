@@ -3,16 +3,18 @@
 # Relative paths are resolved against the folder this file is in.
 # Every value marked REQUIRED must be set; nothing is guessed.
 
-survey_id: namungoona-kakiri-2026-12
-road_name: Namungoona-Kakiri
+survey_id: my-road-2026-01
+road_name: My road
 surface_type: paved_asphalt        # REQUIRED. From the road inventory, not from the images.
 
-chainage_origin:                   # REQUIRED. Where chainage 0+000 is (the Namungoona end).
+chainage_origin:                   # REQUIRED. Where chainage 0+000 is (a point near the end of the track where the road starts).
   lat:
   lon:
 
 camera:
   utc_offset_hours: 3              # REQUIRED. Zone of the time in the clip FILENAMES (EAT = 3).
+  # clock_correction_s: -7         # Only if the clock check found the camera clock wrong and you know why.
+                                   # Seconds added to every clip time (-7 for a clock 7 s fast).
   # crop:                          # Needed only if frames are larger than 2576 px on the long edge.
   #   x: 632                       # A crop is cut out at native resolution, never resized.
   #   y: 704                       # Largest crop the API takes untouched is 2576 x 1456.
@@ -20,13 +22,13 @@ camera:
   #   height: 1456
 
 passes:                            # Passes may share one clips folder; clips are matched by GPX time.
-  - id: return                     # The full 32.5 km run. Its GPS track defines the chainage.
+  - id: return                     # The run that covers the whole road. Its GPS track defines the chainage.
     clips_dir: norm
-    gpx: "../videos/myTracks/2026-12-10 15_14_49.gpx"
+    gpx: "gpx/return.gpx"
     primary: true
-  - id: outbound                   # The 26 km check run. Rated on the same sections.
+  - id: outbound                   # A second run, if there is one. Rated on the same sections.
     clips_dir: norm
-    gpx: "../videos/myTracks/2026-12-10 14_32_43.gpx"
+    gpx: "gpx/outbound.gpx"
 
 out_dir: out
 section_length_m: 100              # Rating unit. Longer reporting segments are built from these.
