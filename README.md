@@ -67,6 +67,13 @@ cd tara-transport-assessment
 pip install -r requirements.txt
 ```
 
+### Local data files
+Road search and the equity facilities read files under `data/` that are not in this
+repository (UNRA road network, OSM and UBOS facility data; their licences do not allow
+them to be published here). The app stops with `data file missing: <path>` until they
+are in place. See [docs/DATA_FILES.md](docs/DATA_FILES.md) for the list, where each
+file goes, how to build the facility files and the licence status of each source.
+
 ### Run
 ```bash
 export ANTHROPIC_API_KEY=your_key_here  # optional if using cached data

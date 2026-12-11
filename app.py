@@ -770,29 +770,39 @@ def select_road(road_id):
         "coordinates_all": road_record["coordinates"],
     }
 
-    # Try to load facilities (uses Overpass — wrap in try/except)
-    facilities_data = {"facilities": {}, "total_count": 0}
+    # Load facilities from local data. A missing or unreadable data file stops
+    # here with a visible error; it is never replaced by an empty facility list.
+    from skills.osm_facilities import find_facilities, calculate_distances_to_road
     try:
-        from skills.osm_facilities import find_facilities, calculate_distances_to_road
-        bbox = road_data["bbox"]
-        facilities_data = find_facilities(bbox, buffer_km=3.0)
-        for cat, items in facilities_data["facilities"].items():
-            if items and road_data.get("coordinates_all"):
-                facilities_data["facilities"][cat] = calculate_distances_to_road(
-                    items, road_data["coordinates_all"]
-                )
-    except Exception as e:
-        print(f"Facilities lookup failed (non-critical): {e}")
+        facilities_data = find_facilities(road_data["bbox"], buffer_km=3.0)
+    except (FileNotFoundError, ValueError) as e:
+        return (
+            dbc.Alert(f"Facility data unavailable: {e}", color="danger"),
+            None, None, no_update, no_update, no_update, no_update,
+        )
+    for cat, items in facilities_data["facilities"].items():
+        if items and road_data.get("coordinates_all"):
+            facilities_data["facilities"][cat] = calculate_distances_to_road(
+                items, road_data["coordinates_all"]
+            )
 
     map_result = create_road_map(road_data, facilities_data)
 
     # Road info as HTML table
     info_rows = [
         html.Tr([html.Td("Length"), html.Td(f"{road_data['total_length_km']} km")]),
-        html.Tr([html.Td("Segments"), html.Td(f"{road_data['segment_count']}")]),
-        html.Tr([html.Td("Surface"), html.Td(road_record["surface"] or "unknown")]),
-        html.Tr([html.Td("Road Class"), html.Td(road_record["highway_class"].replace("_", " ").title())]),
     ]
+    if road_record.get("road_ref"):
+        info_rows.append(html.Tr([html.Td("Road Ref"), html.Td(road_record["road_ref"])]))
+    if road_record.get("unra_class"):
+        info_rows.append(html.Tr([html.Td("UNRA Class"), html.Td(road_record["unra_class"])]))
+    else:
+        info_rows.append(html.Tr([html.Td("Road Class"), html.Td(road_record["highway_class"].replace("_", " ").title())]))
+    info_rows.append(html.Tr([html.Td("Surface"), html.Td(road_record["surface"] or "unknown")]))
+    if road_record.get("unra_station"):
+        info_rows.append(html.Tr([html.Td("Station"), html.Td(road_record["unra_station"])]))
+    if road_record.get("segment_count", 0) > 1:
+        info_rows.append(html.Tr([html.Td("Segments"), html.Td(f"{road_data['segment_count']}")]))
     # Enriched data rows (shown when enrichment pipeline has been run)
     if road_record.get("surface_predicted"):
         info_rows.append(html.Tr([html.Td("Predicted Surface"), html.Td(road_record["surface_predicted"])]))
@@ -858,14 +868,17 @@ def _build_segments_from_geometries(road_record: dict) -> list[dict]:
             _haversine_pair(coords[j], coords[j + 1])
             for j in range(len(coords) - 1)
         ) if len(coords) > 1 else 0.0
+        osm_ids = road_record.get("osm_ids", [])
         segments.append({
-            "osm_id": road_record["osm_ids"][i] if i < len(road_record["osm_ids"]) else "",
+            "osm_id": osm_ids[i] if i < len(osm_ids) else road_record.get("id", ""),
             "name": road_record["name"],
-            "highway_type": road_record["highway_class"],
+            "highway_type": road_record.get("unra_class_raw") or road_record["highway_class"],
             "surface": road_record["surface"] or "unknown",
-            "width": road_record["width"] or "unknown",
-            "lanes": road_record["lanes"] or "unknown",
+            "width": road_record.get("width") or "N/A",
+            "lanes": road_record.get("lanes") or "N/A",
+            "road_ref": road_record.get("road_ref", ""),
             "coordinates": coords,
+            "geometry": geom,
             "length_km": round(length, 3),
         })
     return segments
@@ -1714,20 +1727,8 @@ def run_cba_callback(
             no_update, no_update, no_update, no_update, no_update,
         )
 
-    # Population — prefer Kontur (local, fast) over WorldPop (API, slow)
+    # Population integration deferred pending verified methodology.
     pop_data = None
-    try:
-        try:
-            from skills.kontur_population import get_population
-        except ImportError:
-            from skills.worldpop import get_population
-        if road_data and road_data.get("found"):
-            pop_data = get_population(
-                road_data.get("bbox", {}),
-                road_coords=road_data.get("coordinates_all"),
-            )
-    except Exception:
-        pass
 
     # Equity
     equity_results = None
@@ -1832,7 +1833,7 @@ def run_cba_callback(
     except Exception:
         pass
 
-    # Equity card with needs-based framing
+    # Equity card with non-population inputs only
     equity_ui = html.Div()
     if equity_results:
         eq_score = equity_results.get("overall_score", 0)
@@ -1844,16 +1845,58 @@ def run_cba_callback(
             eq_label = "Moderate \u2014 some gaps remain"
         else:
             eq_label = "Well-served \u2014 meets most user needs"
-        equity_ui = dbc.Card(dbc.CardBody([
+
+        equity_children = [
             html.H6("Equity Assessment"),
+            html.Small(
+                "Population-based equity metrics are deferred pending a verified Uganda population methodology.",
+                className="text-muted d-block mb-2",
+            ),
+        ]
+
+        # Row 1: Composite score bar
+        equity_children.extend([
             dbc.Progress(
                 value=eq_score,
                 label=f"{eq_score}/100",
                 color="success" if eq_score >= 60 else "warning",
-                className="mb-2", style={"height": "24px"},
+                className="mb-1", style={"height": "24px"},
             ),
-            html.Small(eq_label, className="text-muted"),
-        ]), className="mb-3")
+            html.Small(eq_label, className="text-muted d-block mb-2"),
+        ])
+
+        # Row 2: Sub-index breakdown
+        def _idx_color(v):
+            if v >= 70:
+                return "#2d5f4a"
+            elif v < 40:
+                return "#a83a2f"
+            return "#9a6b2f"
+
+        indices = [
+            ("Accessibility", equity_results.get("accessibility_index", 0), "70%"),
+            ("Facility Access", equity_results.get("facility_access_index", 0), "30%"),
+        ]
+        idx_rows = []
+        for name, val, weight in indices:
+            idx_rows.append(html.Div([
+                html.Span(name, style={"flex": "1", "fontSize": "0.8rem"}),
+                html.Span(f"{val}/100", style={
+                    "fontFamily": "'DM Mono', monospace", "fontWeight": "600",
+                    "color": _idx_color(val), "fontSize": "0.8rem", "width": "55px",
+                    "textAlign": "right",
+                }),
+                html.Span(weight, style={
+                    "fontSize": "0.72rem", "color": "#999", "width": "30px",
+                    "textAlign": "right",
+                }),
+            ], style={"display": "flex", "alignItems": "center", "gap": "6px", "padding": "2px 0"}))
+
+        equity_children.append(html.Div(idx_rows, style={
+            "borderTop": "1px solid #dee2e6", "paddingTop": "6px",
+        }))
+
+        equity_ui = dbc.Card(dbc.CardBody(equity_children), className="mb-3")
 
     left_result = html.Div([verdict_badge, metric_row])
     right_panel = html.Div([metric_row, verdict_badge, equity_ui, charts_ui])

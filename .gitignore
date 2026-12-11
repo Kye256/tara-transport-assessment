@@ -20,6 +20,18 @@ venv
 data/videos/
 !data/videos/*/cache/
 !data/videos/*/cache/*.json
+# Local data for road search and equity (government and OSM sources, licences
+# not cleared for redistribution). See docs/DATA_FILES.md. Listed one by one so
+# the processed files already tracked under data/ stay tracked.
+data/uganda_roads_unra.geojson
+data/uganda_health_facilities.geojson
+data/uganda_schools.geojson
+data/uganda_markets.geojson
+data/uganda_water_points.geojson
+data/subcounty_population.json
+data/kontur_uganda_population.gpkg
+data/GoU_Data/
+data/uganda-*-free.shp/
 data/dashcam/
 data/gpx/
 data/worldpop/*.tif
@@ -86,3 +98,7 @@ condition-signals/
 video_pass_*.csv
 gps_pass_*.csv
 checksums.sha256
+
+# Claude Code worktrees and local planning (developer-only artifacts)
+.claude/worktrees/
+.planning/

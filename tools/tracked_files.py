@@ -43,6 +43,17 @@ FORBIDDEN_FOLDERS: dict[str, str] = {
     "data/surveys/": "survey folder",
     "condition-signals/": "clock signal export",
     "out/": "condition engine output",
+    "data/gou_data/": "unlicensed data (see docs/DATA_FILES.md)",
+}
+# Local data files with unclear redistribution licences (docs/DATA_FILES.md).
+FORBIDDEN_PATHS: dict[str, str] = {
+    f"data/{name}": "unlicensed data (see docs/DATA_FILES.md)"
+    for name in (
+        "uganda_roads_unra.geojson", "uganda_health_facilities.geojson",
+        "uganda_schools.geojson", "uganda_markets.geojson",
+        "uganda_water_points.geojson", "subcounty_population.json",
+        "kontur_uganda_population.gpkg",
+    )
 }
 
 
@@ -63,6 +74,8 @@ def reason_for(path: str) -> str | None:
     for folder, why in FORBIDDEN_FOLDERS.items():
         if low.startswith(folder):
             return why
+    if low in FORBIDDEN_PATHS:
+        return FORBIDDEN_PATHS[low]
     if name in FORBIDDEN_NAMES:
         return FORBIDDEN_NAMES[name]
     for pattern, why in FORBIDDEN_PATTERNS.items():
