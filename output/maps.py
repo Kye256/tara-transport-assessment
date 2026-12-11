@@ -15,9 +15,9 @@ from skills.osm_facilities import FACILITY_CATEGORIES
 UGANDA_CENTER = [0.35, 32.58]
 DEFAULT_ZOOM = 10
 
-# CartoDB Positron — clean, muted basemap for analytical overlays
-TILE_URL = "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
-TILE_ATTR = '&copy; <a href="https://carto.com/">CARTO</a> &copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>'
+# Basemap: OSM standard tiles, or CARTO Voyager when TARA_CARTO_KEY is set
+from config.parameters import TILE_MAX_ZOOM, basemap_tiles
+TILE_URL, TILE_ATTR, _ = basemap_tiles()
 
 
 def create_road_map(
@@ -38,7 +38,7 @@ def create_road_map(
     """
     if not road_data.get("found") or not road_data.get("center"):
         return {
-            "children": [dl.TileLayer(url=TILE_URL, attribution=TILE_ATTR)],
+            "children": [dl.TileLayer(url=TILE_URL, attribution=TILE_ATTR, maxZoom=TILE_MAX_ZOOM)],
             "center": UGANDA_CENTER,
             "zoom": DEFAULT_ZOOM,
             "bounds": None,
@@ -47,7 +47,7 @@ def create_road_map(
     center = road_data["center"]
     map_center = [center["lat"], center["lon"]]
 
-    children = [dl.TileLayer(url=TILE_URL, attribution=TILE_ATTR)]
+    children = [dl.TileLayer(url=TILE_URL, attribution=TILE_ATTR, maxZoom=TILE_MAX_ZOOM)]
 
     # Add road segments
     road_layers = _build_road_segments(road_data, condition_data)

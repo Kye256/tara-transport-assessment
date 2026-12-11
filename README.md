@@ -70,6 +70,7 @@ pip install -r requirements.txt
 ### Run
 ```bash
 export ANTHROPIC_API_KEY=your_key_here  # optional if using cached data
+export TARA_CARTO_KEY=your_carto_key     # optional: CARTO Voyager basemap; without it the map uses OpenStreetMap tiles
 python app.py
 ```
 Open http://localhost:8050
