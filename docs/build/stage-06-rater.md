@@ -87,6 +87,8 @@ counts, per run, the actual cost when known and the reservation when not. `entri
   ceiling). Without `execute` it sends nothing and touches no ledger. With it, a cap is required,
   the ceiling is reserved in `ratings/ledger.jsonl`, and one batch is created. A run that already
   has a batch id is never sent again.
+  (Amended by [stage 14](stage-14-rater-batches.md): a batch holds at most 256 MB, so a run is
+  sent as several batches under the one reservation.)
 - `collect(out_dir, method, prompt, run_id, client)` returns `None` while the batch runs.
   Otherwise it writes `ratings/<run_id>/ratings.jsonl`, one row per job in job order, and settles
   the ledger. A rated row is the stage 5 section rating plus `status: "rated"`, the answer as
