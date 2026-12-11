@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +36,9 @@ def jobs(rows: list[dict], section_length_m: float, spacing_m: float, sections: 
     out, empty = [], []
     for (pass_id, index), rs in sorted(groups.items()):
         usable = sorted((r for r in rs if r["status"] == "ok" and not r.get("flags")), key=lambda r: float(r["target_chainage_m"]))
-        base = {"custom_id": f"{pass_id}-{rs[0]['section_id']}", "pass_id": pass_id, "section_id": rs[0]["section_id"],
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,40}", pass_id):
+            raise RaterError(f"pass id {pass_id!r} cannot be used in a batch: letters, digits, - and _ only")
+        base = {"custom_id": f"{pass_id}-{index}", "pass_id": pass_id, "section_id": rs[0]["section_id"],
                 "chainage_start_m": index * section_length_m, "chainage_end_m": (index + 1) * section_length_m,
                 "spacing_m": spacing_m, "targets": len(rs)}
         if not usable:
