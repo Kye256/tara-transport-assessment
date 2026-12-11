@@ -111,10 +111,24 @@ def run_frames(m: Manifest) -> list[dict]:
         tps = parse_gpx_folder(str(p.gpx))
         require_clock(m, p.id)
         clips = corrected_clips(m, p, tps)
-        targets = frames.passing_times(line, tps, m.frame_spacing_m, m.section_length_m)
+        targets = frames.passing_times(line, tps, m.frame_spacing_m, m.section_length_m, m.camera.view_ahead_m or 0.0)
         rows += frames.extract_pass(p.id, clips, targets, m.camera.crop, m.out_dir, m.section_length_m, line, m.image_format)
+    frames.flag_rows(rows)
     frames.write_frames_csv(rows, m.out_dir / "frames.csv")
+    sections = frames.section_summary(rows)
+    with open(m.out_dir / "section_frames.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=frames.SECTION_FIELDS)
+        w.writeheader()
+        w.writerows(sections)
     summary = frames.coverage_summary(rows, m.frame_spacing_m)
+    for pid, p in summary.items():
+        p["flagged"] = sum(r["flagged"] for r in sections if r["pass_id"] == pid)
+        p["thin_sections"] = [r["section_id"] for r in sections if r["pass_id"] == pid and r["thin"]]
+    for p in summary.values():
+        p["view_ahead_m"] = m.camera.view_ahead_m
+    if m.camera.view_ahead_m is None:
+        print("[frames] camera.view_ahead_m is not set: frames are placed by where the vehicle was, "
+              "not by the road they show. This is recorded in coverage.json.")
     json.dump(summary, open(m.out_dir / "coverage.json", "w"), indent=2)
     for pid, s in summary.items():
         print(f"[frames] {pid}: {s}")

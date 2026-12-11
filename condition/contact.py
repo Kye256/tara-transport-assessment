@@ -1,7 +1,7 @@
-"""Contact sheets: one overview image per section and pass, for a person to check.
+"""Contact sheets: one page per section with the passes side by side, for a person to check.
 
-Thumbnails are shrunk for viewing. They are never sent for rating; the sheet
-links to the native files.
+Thumbnails are shrunk for viewing. They are never sent for rating; each one links
+to the native file.
 """
 
 from __future__ import annotations
@@ -11,56 +11,75 @@ from collections import defaultdict
 from pathlib import Path
 
 import cv2
-import numpy as np
+
+from condition.frames import section_summary
 
 THUMB_W = 480
-COLS = 5
+STYLE = ("<style>body{font-family:sans-serif;margin:24px}table{border-collapse:collapse}"
+         "td,th{border:1px solid #ccc;padding:6px;vertical-align:top;text-align:left}"
+         "img{display:block;width:%dpx}.gap,.flag{color:#a83a2f;font-weight:bold}</style>" % THUMB_W)
+
+
+def _page(sid: str) -> str:
+    return f"sections/{sid.replace('+', '_')}.html"
 
 
 def build_sheets(rows: list[dict], out_dir: Path) -> Path:
-    """Write ``sheets/<pass>/<section>.jpg`` and ``sheets/index.html``. Returns the index path."""
-    groups: dict[tuple[int, str, str], list[dict]] = defaultdict(list)
-    for r in rows:
-        groups[(int(r["section_index"]), r["section_id"], r["pass_id"])].append(r)
-    sheets_dir = out_dir / "sheets"
-    index: dict[tuple[int, str], dict[str, tuple[str, int, int]]] = defaultdict(dict)
-    for (idx, sid, pid), items in sorted(groups.items()):
-        ok = sorted((r for r in items if r["status"] == "ok"), key=lambda r: float(r["target_chainage_m"]))
-        rel = ""
-        if ok:
-            thumbs = []
-            for r in ok:
-                img = cv2.imread(str(out_dir / r["view_path"]))
-                h = int(round(img.shape[0] * THUMB_W / img.shape[1]))
-                t = cv2.resize(img, (THUMB_W, h), interpolation=cv2.INTER_AREA)
-                label = f"{float(r['target_chainage_m']):.0f} m  {r['speed_kmh']} km/h  sharp {float(r['sharpness']):.0f}"
-                cv2.rectangle(t, (0, 0), (THUMB_W, 26), (0, 0, 0), -1)
-                cv2.putText(t, label, (6, 19), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1, cv2.LINE_AA)
-                thumbs.append(t)
-            th = max(t.shape[0] for t in thumbs)
-            blank = np.zeros((th, THUMB_W, 3), np.uint8)
-            thumbs = [cv2.copyMakeBorder(t, 0, th - t.shape[0], 0, 0, cv2.BORDER_CONSTANT) for t in thumbs]
-            grid = [np.hstack((thumbs[i:i + COLS] + [blank] * COLS)[:COLS]) for i in range(0, len(thumbs), COLS)]
-            path = sheets_dir / pid / f"{sid.replace('+', '_')}.jpg"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            cv2.imwrite(str(path), np.vstack(grid), [cv2.IMWRITE_JPEG_QUALITY, 85])
-            rel = str(path.relative_to(sheets_dir))
-        index[(idx, sid)][pid] = (rel, len(ok), len(items))
+    """Write ``sheets/index.html``, one page per section under ``sheets/sections/`` and the thumbnails.
+
+    Returns the index path.
+    """
+    sheets = out_dir / "sheets"
     passes = sorted({r["pass_id"] for r in rows})
-    lines = ["<!doctype html><meta charset='utf-8'><title>Contact sheets</title>",
-             "<style>body{font-family:sans-serif;margin:24px}img{max-width:100%;display:block;margin:4px 0 16px}"
-             "h2{margin-top:32px}.gap{color:#a83a2f}</style>",
-             "<h1>Contact sheets</h1><p>Overview only. Thumbnails are reduced for viewing; "
-             "rating uses the native files under <code>views/</code>.</p>"]
-    for (idx, sid), per_pass in sorted(index.items()):
-        lines.append(f"<h2 id='s{idx}'>Section {html.escape(sid)}</h2>")
-        for pid in passes:
-            rel, n_ok, n = per_pass.get(pid, ("", 0, 0))
-            cls = "" if n and n_ok == n else " class='gap'"
-            lines.append(f"<p{cls}>{html.escape(pid)}: {n_ok} of {n} frames</p>")
-            if rel:
-                lines.append(f"<img loading='lazy' src='{html.escape(rel)}'>")
-    out = sheets_dir / "index.html"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text("\n".join(lines))
-    return out
+    by_section: dict[tuple[int, str], dict[float, dict[str, dict]]] = defaultdict(lambda: defaultdict(dict))
+    for r in rows:
+        by_section[(int(r["section_index"]), r["section_id"])][float(r["target_chainage_m"])][r["pass_id"]] = r
+    (sheets / "sections").mkdir(parents=True, exist_ok=True)
+    for (idx, sid), targets in sorted(by_section.items()):
+        lines = [f"<!doctype html><meta charset='utf-8'><title>Section {html.escape(sid)}</title>", STYLE,
+                 f"<p><a href='../index.html'>All sections</a></p><h1>Section {html.escape(sid)}</h1>",
+                 "<p>Each row is one place on the road. Pictures are reduced for viewing; click one for the "
+                 "file used for rating.</p><table><tr><th>Chainage</th>"
+                 + "".join(f"<th>{html.escape(p)}</th>" for p in passes) + "</tr>"]
+        for ch, per_pass in sorted(targets.items()):
+            cells = []
+            for p in passes:
+                r = per_pass.get(p)
+                if r is None or r["status"] != "ok":
+                    cells.append(f"<td class='gap'>no frame: {html.escape(r['status'] if r else 'no target')}</td>")
+                    continue
+                thumb = sheets / "thumbs" / p / sid.replace("+", "_") / (Path(r["view_path"]).stem + ".jpg")
+                thumb.parent.mkdir(parents=True, exist_ok=True)
+                img = cv2.imread(str(out_dir / r["view_path"]))
+                if img is None:
+                    raise FileNotFoundError(f"contact: cannot read {out_dir / r['view_path']}")
+                small = cv2.resize(img, (THUMB_W, int(round(img.shape[0] * THUMB_W / img.shape[1]))), interpolation=cv2.INTER_AREA)
+                cv2.imwrite(str(thumb), small, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                flags = f"<span class='flag'>{html.escape(r['flags'])}</span> " if r.get("flags") else ""
+                cells.append(f"<td><a href='../../{html.escape(r['view_path'])}'>"
+                             f"<img loading='lazy' src='../{html.escape(str(thumb.relative_to(sheets)))}'></a>"
+                             f"{flags}{html.escape(str(r['speed_kmh']))} km/h, {html.escape(r['direction'])}</td>")
+            lines.append(f"<tr><td>{ch:.0f} m</td>{''.join(cells)}</tr>")
+        lines.append("</table>")
+        (sheets / _page(sid)).write_text("\n".join(lines))
+    summary = section_summary(rows)
+    lines = ["<!doctype html><meta charset='utf-8'><title>Contact sheets</title>", STYLE, "<h1>Contact sheets</h1>",
+             "<table><tr><th>Pass</th><th>Sections</th><th>Targets</th><th>Frames</th><th>Flagged</th><th>Thin sections</th></tr>"]
+    for p in passes:
+        mine = [s for s in summary if s["pass_id"] == p]
+        lines.append(f"<tr><td>{html.escape(p)}</td><td>{len(mine)}</td><td>{sum(s['targets'] for s in mine)}</td>"
+                     f"<td>{sum(s['ok'] for s in mine)}</td><td>{sum(s['flagged'] for s in mine)}</td>"
+                     f"<td>{sum(s['thin'] for s in mine)}</td></tr>")
+    lines.append("</table><h2>Thin sections</h2>")
+    thin = [s for s in summary if s["thin"]]
+    if thin:
+        lines.append("<ul>" + "".join(
+            f"<li class='gap'><a href='{_page(s['section_id'])}'>{html.escape(s['section_id'])}</a> "
+            f"{html.escape(s['pass_id'])}: {s['usable']} of {s['targets']} usable ({html.escape(s['causes'])})</li>"
+            for s in thin) + "</ul>")
+    else:
+        lines.append("<p>None.</p>")
+    lines.append("<h2>All sections</h2><p>" + " ".join(
+        f"<a href='{_page(sid)}'>{html.escape(sid)}</a>" for (_, sid) in sorted(by_section)) + "</p>")
+    (sheets / "index.html").write_text("\n".join(lines))
+    return sheets / "index.html"

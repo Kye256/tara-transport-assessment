@@ -244,3 +244,12 @@ def basemap_tiles() -> tuple[str, str, str]:
     if key:
         return CARTO_TILE_URL + key, CARTO_TILE_ATTR, "carto"
     return OSM_TILE_URL, OSM_TILE_ATTR, "osm"
+
+
+# --- Frame quality (condition engine, stage 4) ---
+# Set after looking at 420 real frames (11 Dec 2026): none was blurred or badly exposed, so these
+# catch only extremes. They are not tuned to separate good frames from bad ones.
+FRAME_BLUR_SHARE_OF_MEDIAN = 0.2  # a frame under this share of its pass's median sharpness is flagged blurred
+FRAME_DARK_BRIGHTNESS = 30.0      # mean grey (0 to 255) of the rating view below this is flagged dark
+FRAME_WASHED_OUT_SHARE = 0.5      # more than this share of the rating view at 240 or above is flagged washed_out
+SECTION_MIN_USABLE_SHARE = 0.6    # a pass's section with fewer usable frames than this share of its targets is thin
