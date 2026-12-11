@@ -28,6 +28,8 @@ def _repo(tmp_path: Path, names: list[str]) -> Path:
     "store-manifest.json", "survey.yaml", "survey.draft.yaml", "gps_pass_1.csv",
     "video_pass_2.csv", "condition-signals/readme.txt", "out/sheet.png", ".env",
     ".env.local", "data/surveys/notes.txt", "route.kml",
+    "data/uganda_roads_unra.geojson", "data/uganda_schools.geojson",
+    "data/subcounty_population.json", "data/GoU_Data/ShapeFiles/x.shp",
 ])
 def test_survey_material_is_refused(tmp_path: Path, name: str) -> None:
     found = tracked_files.violations(_repo(tmp_path, [name]))
