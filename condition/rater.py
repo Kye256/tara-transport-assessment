@@ -143,6 +143,11 @@ def actual_cost_usd(model: str, input_tokens: int, output_tokens: int) -> float:
     return (input_tokens * price["input"] + output_tokens * price["output"]) / 1e6 * P.RATING_BATCH_PRICE_FACTOR
 
 
+def batch_bytes(requests: list[dict]) -> int:
+    """Size of the batch body as JSON, which the Batches API limits to RATING_MAX_BATCH_BYTES."""
+    return len(json.dumps({"requests": requests}, separators=(",", ":")).encode("utf-8"))
+
+
 def _run_dir(out_dir: str | Path, run_id: str) -> Path:
     if not CUSTOM_ID.fullmatch(run_id):
         raise RaterError(f"run id {run_id!r}: use letters, digits, - and _ only")
@@ -159,7 +164,8 @@ def run(out_dir: str | Path, method: Method, prompt: Prompt, job_list: list[dict
 
     Writes ``ratings/<run_id>/run.json``. Every request is built either way, so a frame that would
     be resized or does not match its hash stops a dry run too. Without ``execute`` nothing is sent
-    and the ledger is not touched. With it, ``cap_usd`` is required, the cost ceiling is reserved in
+    and the ledger is not touched. A run too large for one batch (RATING_MAX_BATCH_BYTES) raises
+    RaterError either way. With it, ``cap_usd`` is required, the cost ceiling is reserved in
     ``ratings/ledger.jsonl`` (CapExceeded if it does not fit) and one batch is created. A run id that
     already has a batch is never sent again. If creating the batch fails after the reservation, the
     reservation stays: it is not known whether anything was billed.
@@ -179,13 +185,18 @@ def run(out_dir: str | Path, method: Method, prompt: Prompt, job_list: list[dict
         raise RaterError("a paid run needs an API client")
     requests = [{"custom_id": j["custom_id"], "params": build_request(method, prompt, j, model, out_dir)}
                 for j in job_list]
+    size = batch_bytes(requests)
+    if len(requests) > P.RATING_MAX_BATCH_REQUESTS or size > P.RATING_MAX_BATCH_BYTES:
+        raise RaterError(f"{len(requests)} requests of {size / 1e6:.0f} MB do not fit in one batch (at most "
+                         f"{P.RATING_MAX_BATCH_REQUESTS} requests and {P.RATING_MAX_BATCH_BYTES / 1e6:.0f} MB); "
+                         "rate fewer sections per run")
     ceiling = cost_ceiling_usd(prompt, job_list, model)
     record: dict[str, Any] = {
         "run_id": run_id, "model": model,
         "prompt_version": prompt.version, "prompt_sha256": prompt.sha256,
         "method_id": method.id, "method_version": method.version, "method_sha256": method.sha256,
         "requests": len(job_list), "frames": sum(len(j["frames"]) for j in job_list),
-        "cost_ceiling_usd": round(ceiling, 4), "cap_usd": cap_usd,
+        "batch_bytes": size, "cost_ceiling_usd": round(ceiling, 4), "cap_usd": cap_usd,
         "executed": False, "batch_id": None, "jobs": job_list,
     }
     if execute:
@@ -334,7 +345,7 @@ def main(argv: list[str]) -> int:
         record = run(m.out_dir, method, prompt, job_list, a.model, a.run_id, a.cap_usd, a.execute, client)
         sent = f"sent as batch {record['batch_id']}" if record["executed"] else "DRY RUN, nothing sent"
         print(f"[rate] {a.run_id}: {record['requests']} requests to {a.model}, {record['frames']} frames, "
-              f"at most ${record['cost_ceiling_usd']:.2f} by batch; {len(empty)} section passes have no usable "
+              f"{record['batch_bytes'] / 1e6:.0f} MB, at most ${record['cost_ceiling_usd']:.2f} by batch; {len(empty)} section passes have no usable "
               f"frame; {sent}")
     except (RaterError, ValueError, RuntimeError, FileNotFoundError) as e:
         print(f"ERROR: {e}", file=sys.stderr)

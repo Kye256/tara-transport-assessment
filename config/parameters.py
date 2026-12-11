@@ -272,6 +272,10 @@ RATING_IMAGE_PATCH_PX = 28          # one visual token per 28 x 28 px patch
 RATING_IMAGE_MAX_LONG_EDGE_PX = 2576  # above this the API resizes (we ask it to refuse instead)
 RATING_IMAGE_MAX_TOKENS = 4784      # above this the API resizes
 RATING_MAX_IMAGES = 20              # above 20 images in one request a stricter size rule applies
+# "A Message Batch is limited to either 100,000 Message requests or 256 MB in size, whichever is
+# reached first": https://platform.claude.com/docs/en/build-with-claude/batch-processing
+RATING_MAX_BATCH_REQUESTS = 100_000
+RATING_MAX_BATCH_BYTES = 256_000_000  # read as decimal megabytes, the lower reading
 # Own settings, not tuned; they change only on calibration data (standing rule 4).
 RATING_MAX_TOKENS = 6000            # output allowance per request, thinking included
 RATING_EFFORT = "high"              # output_config.effort
