@@ -5,30 +5,68 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import replace
 
-from condition import contact, frames, ingest, reference, sync
+from condition import clock, contact, frames, ingest, reference, sync
 from condition.manifest import Manifest, load_manifest
 from video.gps_utils import parse_gpx_folder
 
 
-def run_sync(m: Manifest, skip_stop_check: bool = False) -> dict:
-    """Stage 1: probe clips, place them on the GPS clock, verify against stops."""
-    report = {"camera_utc_offset_hours": m.camera.utc_offset_hours, "passes": {}}
+def corrected_clips(m: Manifest, p, trackpoints: list[dict]) -> list:
+    """A pass's clips, with the manifest's clock correction (zero unless a person set one) added to their times."""
+    return [replace(c, start_utc=c.start_utc + m.camera.clock_correction_s)
+            for c in ingest.pass_clips(p.clips_dir, m.camera.utc_offset_hours, trackpoints)]
+
+
+def run_sync(m: Manifest, accept_unconfirmed: bool = False) -> dict:
+    """Check each pass's camera clock against its GPS track and write sync.json.
+
+    Raises SyncError after writing the file when a pass disagrees, or when a
+    pass is unconfirmed and a person has not accepted that.
+    """
+    report = {"camera_utc_offset_hours": m.camera.utc_offset_hours,
+              "clock_correction_s": m.camera.clock_correction_s, "passes": {}}
     for p in m.passes:
         tps = parse_gpx_folder(str(p.gpx))
-        clips = ingest.pass_clips(p.clips_dir, m.camera.utc_offset_hours, tps)
-        check = {"status": "skipped"} if skip_stop_check else sync.stop_check(clips, tps)
-        report["passes"][p.id] = {"stop_check": check, "clips": sync.clips_report(clips)}
-        print(f"[sync] {p.id}: {len(clips)} clips, {clips[0].width}x{clips[0].height}, stop check {check}")
+        clips = corrected_clips(m, p, tps)
+        result = clock.check_clock(*clock.yaw_series(clips), tps)
+        result["accepted_unconfirmed"] = bool(accept_unconfirmed and result["status"] == "unconfirmed")
+        report["passes"][p.id] = {"clock": result, "clips": sync.clips_report(clips)}
+        print(f"[sync] {p.id}: {len(clips)} clips, {clips[0].width}x{clips[0].height}, clock {result['status']}, "
+              f"measured offset {result['measured_offset_s']} s, correlation {result['correlation']}")
     m.out_dir.mkdir(parents=True, exist_ok=True)
-    json.dump(report, open(m.out_dir / "sync.json", "w"), indent=2)
-    failed = [pid for pid, r in report["passes"].items() if r["stop_check"]["status"] == "failed"]
-    if failed:
-        raise sync.SyncError(
-            f"sync: stop check failed for {failed}; see residual_s in {m.out_dir / 'sync.json'}. "
-            "Correct camera.utc_offset_hours or the clip times before extracting frames."
-        )
+    with open(m.out_dir / "sync.json", "w") as f:
+        json.dump(report, f, indent=2)
+    clocks = {pid: r["clock"] for pid, r in report["passes"].items()}
+    wrong = [pid for pid, c in clocks.items() if c["status"] == "disagrees"]
+    open_ = [pid for pid, c in clocks.items() if c["status"] == "unconfirmed"]
+    if wrong:
+        raise sync.SyncError(f"sync: the camera clock disagrees with GPS for {wrong}. "
+                             + " ".join(f"{pid}: {clocks[pid]['reason']}" for pid in wrong)
+                             + f" Details are in {m.out_dir / 'sync.json'}.")
+    if open_ and not accept_unconfirmed:
+        raise sync.SyncError(f"sync: the camera clock could not be confirmed for {open_}. "
+                             + " ".join(f"{pid}: {clocks[pid]['reason']}" for pid in open_)
+                             + f" Details are in {m.out_dir / 'sync.json'}. Check the clock by eye, then rerun with "
+                             "--accept-unconfirmed-clock to go on using the camera clock as it is.")
     return report
+
+
+def require_clock(m: Manifest, pass_id: str) -> None:
+    """Stop unless the sync stage confirmed this pass's clock, or a person accepted it unconfirmed."""
+    path = m.out_dir / "sync.json"
+    if not path.exists():
+        raise sync.SyncError(f"frames: {path} is missing. Run the sync stage first.")
+    with open(path) as f:
+        report = json.load(f)
+    result = report["passes"].get(pass_id, {}).get("clock")
+    if result is None:
+        raise sync.SyncError(f"frames: {path} has no clock result for pass '{pass_id}'. Run the sync stage again.")
+    if report.get("clock_correction_s") != m.camera.clock_correction_s:
+        raise sync.SyncError(f"frames: camera.clock_correction_s changed since {path} was written. Run the sync stage again.")
+    if result["status"] != "confirmed" and not result.get("accepted_unconfirmed"):
+        raise sync.SyncError(f"frames: the clock for pass '{pass_id}' is '{result['status']}' in {path}. "
+                             "Run the sync stage again and follow its message.")
 
 
 def run_reference(m: Manifest) -> reference.Centreline:
@@ -43,12 +81,13 @@ def run_reference(m: Manifest) -> reference.Centreline:
 
 
 def run_frames(m: Manifest) -> list[dict]:
-    """Stages 3 and 4: native frames and rating views for every pass."""
+    """Native frames and rating views for every pass, once its clock has been confirmed or accepted."""
     line = reference.load_centreline(m.out_dir / "centreline.json")
     rows = []
     for p in m.passes:
         tps = parse_gpx_folder(str(p.gpx))
-        clips = ingest.pass_clips(p.clips_dir, m.camera.utc_offset_hours, tps)
+        require_clock(m, p.id)
+        clips = corrected_clips(m, p, tps)
         targets = frames.passing_times(line, tps, m.frame_spacing_m, m.section_length_m)
         rows += frames.extract_pass(p.id, clips, targets, m.camera.crop, m.out_dir, m.section_length_m, line, m.image_format)
     frames.write_frames_csv(rows, m.out_dir / "frames.csv")
@@ -78,13 +117,13 @@ def main(argv: list[str] | None = None) -> int:
                                         "To send a survey to the store or fetch one: python -m condition store --help")
     ap.add_argument("stage", choices=["sync", "reference", "frames", "sheets", "all"])
     ap.add_argument("manifest", help="path to survey.yaml")
-    ap.add_argument("--skip-stop-check", action="store_true",
-                    help="skip the video/GPS stop check (recorded as 'skipped' in sync.json)")
+    ap.add_argument("--accept-unconfirmed-clock", action="store_true",
+                    help="go on when the camera clock cannot be confirmed from the footage; recorded in sync.json")
     a = ap.parse_args(argv)
     try:
         m = load_manifest(a.manifest)
         if a.stage in ("sync", "all"):
-            run_sync(m, a.skip_stop_check)
+            run_sync(m, a.accept_unconfirmed_clock)
         if a.stage in ("reference", "all"):
             run_reference(m)
         if a.stage in ("frames", "all"):

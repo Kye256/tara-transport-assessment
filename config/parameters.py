@@ -188,6 +188,23 @@ NARRATIVE_MODEL = "claude-sonnet-5-5"
 NARRATIVE_UNAVAILABLE = "Narrative unavailable"
 
 
+# Clock sync (condition/clock.py): camera clock measured against GPS speed
+CLOCK_HZ = 10.0                  # yaw and GPS heading rate are compared on a grid of this many samples a second
+CLOCK_SEARCH_S = 120.0           # offsets searched: plus or minus this many seconds
+CLOCK_STEP_S = 0.1               # offset search step
+CLOCK_SMOOTH_S = 2.0             # both signals are averaged over this long before they are compared
+CLOCK_MIN_OVERLAP_S = 60.0       # video that must overlap GPS heading rate before any answer is given
+CLOCK_MIN_CORRELATION = 0.3      # correlation needed before the bend match counts as clear
+CLOCK_MIN_MARGIN = 0.15          # the best match must beat every match more than CLOCK_PEAK_GUARD_S away by this
+CLOCK_TOLERANCE_S = 1.5          # a clear bend match this close to zero confirms the camera clock
+CLOCK_PEAK_GUARD_S = 5.0         # matches this close to the best one are the same peak
+CLOCK_MAX_GPS_GAP_S = 3.0        # GPS positions are not interpolated across a longer dropout
+CLOCK_MIN_GPS_SPEED_MPS = 2.0    # below this speed GPS heading means nothing and is left out
+CLOCK_FLOW_PAIRS_PER_S = 10.0    # pairs of consecutive frames compared per second of video
+CLOCK_MOTION_WIDTH_PX = 320      # width of the small grey copy used to measure motion only
+CLOCK_YAW_ROWS = (0.30, 0.60)    # band of the picture, as fractions of its height, whose sideways motion is read
+
+
 # ---------------------------------------------------------------------------
 # Basemap tiles
 # ---------------------------------------------------------------------------
