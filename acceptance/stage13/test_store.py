@@ -166,6 +166,8 @@ def test_real_bucket_holds_the_survey(tmp_path):
     client, bucket_name = store.client_from_env()
     manifest = store.pull(client, bucket_name, os.environ["TARA_STORE_SURVEY_ID"], tmp_path / "pulled", kinds=("gpx",))
     kinds = [f["kind"] for f in manifest["files"]]
-    assert kinds.count("clip") == 96 and kinds.count("gpx") == 2
+    # The two passes list 42 and 54 clips, but the clip recorded as one pass ended and the next
+    # began belongs to both and is stored once: 95 distinct clips.
+    assert kinds.count("clip") == 95 and kinds.count("gpx") == 2
     assert "2026_12_10_160800_00.MP4" in [f["name"] for f in manifest["files"] if f["kind"] == "extra"]
     assert len(list((tmp_path / "pulled" / "gpx").glob("*.gpx"))) == 2
