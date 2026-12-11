@@ -276,6 +276,10 @@ RATING_MAX_IMAGES = 20              # above 20 images in one request a stricter 
 # reached first": https://platform.claude.com/docs/en/build-with-claude/batch-processing
 RATING_MAX_BATCH_REQUESTS = 100_000
 RATING_MAX_BATCH_BYTES = 256_000_000  # read as decimal megabytes, the lower reading
+# A run larger than this is split, in job order, into several batches (stage 14). A judgement, not a
+# published number: it leaves room below the 256 MB limit for the JSON around the requests and for
+# doubt over decimal or binary megabytes.
+RATING_BATCH_BUDGET_BYTES = 200_000_000
 # Own settings, not tuned; they change only on calibration data (standing rule 4).
 RATING_MAX_TOKENS = 6000            # output allowance per request, thinking included
 RATING_EFFORT = "high"              # output_config.effort
