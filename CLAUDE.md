@@ -81,7 +81,7 @@ These hold for all work in this repository. `tools/rule_checks.py` checks rules 
 7. A build stage is done when `make verify STAGE=N` prints `STAGE N PASS`. Stages already built are listed in `docs/build/built.txt`; a build adds its own number as its last step. Files under `acceptance/` and the stage briefs in `docs/build/` are never changed on a `build/` branch; see `docs/build/README.md`.
 8. Surface type and other inventory facts come from the survey manifest, not from a model.
 9. Access keys are never written to a file in this repository. They come from the environment. `tools/rule_checks.py` checks this.
-10. The engineer's survey is never uploaded to the store. Only files that `ingest.json` lists are sent.
+10. The engineer's survey is never uploaded to the store. As footage, only files that `ingest.json` lists are sent. As prepared outputs, only the engine's own named output files and the frames that `frames.csv` lists are sent, to a separate outputs bucket.
 
 ## Conventions
 - Python 3.11+
