@@ -1,6 +1,6 @@
 # condition: section-based condition engine (v2)
 
-Phases 0 and 1 only. No API calls happen here yet.
+Phases 0 and 1, and the rating method (stage 5). No API calls happen here yet.
 
 ## Start with ingest
 
@@ -105,5 +105,15 @@ Rules the code enforces:
 - Shrunk grey frames are used only to measure motion for the clock check (`condition/clock.py`), never for rating.
 - Passes may share one clips folder. Each pass uses only the clips that overlap its GPX in time, so unrelated footage in the folder is ignored.
 - Clip names must contain the start time as `YYYYMMDD_HHMMSS` (underscores optional).
+
+## The rating method (stage 5)
+
+What a rating is, as data. No model is called here.
+
+- `condition/method/recap_flexible.yaml`: the distresses, scales, weights and index tables, each with its manual table and page (TMH9 Part A, ReCAP Raters Guideline Part B, MoWT 2004 Pavement Rehabilitation Manual). Choices that are this project's own are marked `tara:`. A person with pavement knowledge checks it at Gate B (`docs/build/gate-B.md`); changes go through a `spec/` pull request.
+- `condition.method`: `load_method()` loads and checks the file (`MethodError` names the fault) and gives its SHA-256. `answer_schema()` is the JSON schema of one section answer, within what Claude structured outputs accept and the same for every request. `validate_answer()` checks what the schema cannot (`AnswerError`). `render_prompt()` fills `prompts/<version>.md`; distresses marked `dashcam: "no"` are never mentioned.
+- An answer gives, per frame, how much road it shows (`clear`, `partly_hidden`, `mostly_hidden`, `not_visible`, with `hidden_by`), and per distress asked `present` (degree 1 to 5, the frames it is seen in, a count where asked), `absent`, or `not_assessable` with a reason. Not being able to tell is not absence.
+- `condition.rating`: `section_rating()` turns one answer into quantities for a 100 m section. Each frame stands for `spacing_m` of road; assessed length is the frames that show the road times the spacing; affected length is the frames a distress is seen in times the spacing; extent (TMH9 Table A.2) is a share of the assessed length. `merge_sections()` adds lengths and counts over the sections of one pass, model, prompt and method and works out extent again from the sums, so an isolated severe defect is not averaged away. `vci()` is the ReCAP Visual Condition Index; from a dashcam it is partial (rated items only), labelled so and given no category. `is_index()` follows MoWT 2004 Figure 3.1, but `is_from_segment()` reports `not_derived` with the method file's reason (deformation and rutting are graded by depth, which stills cannot measure). `iri_band()` is `unavailable` until a formula is fitted on calibration data, and is only ever a labelled visual estimate. `export_rows()` gives one row per distress of the method; those a dashcam cannot show are `not_surveyed`, never sound.
+- Every row carries the model, prompt version, method id, version and hash, section ids and image hashes.
 
 Tests: `venv/bin/python -m pytest condition/tests` (synthetic GPX and video).
