@@ -1,10 +1,10 @@
-# Stage 2. Clock sync by matching the picture's yaw to GPS heading
+# Stage 2. Clock check: confirm the camera clock against GPS
 
 ## Objective
 
-Measure, for each pass, how far the camera's clock is from the GPS clock, apply that offset when
-frames are cut, and refuse to go on when the measurement cannot be trusted. The offset is measured
-from the footage, never assumed.
+Use the time in the clip filenames as it is, and before any frame is cut confirm, for each pass,
+that it agrees with the GPS clock. Stop when the footage clearly says otherwise. Nothing measured
+here is applied on its own.
 
 ## Why
 
@@ -12,25 +12,21 @@ Frames are placed on the road by time: the GPS says where the vehicle was at a m
 clip filename says when the clip started. An error of one second moves a frame about 10 m at
 survey speed.
 
-Two methods have already failed on the real Namungoona-Kakiri survey, and this brief replaces the
-second of them:
+On the Namungoona-Kakiri survey the camera takes its time from the phone, which is set by
+satellite, so the filename clock is trusted. The check stays because this is open software:
+other people will bring footage from cameras whose clocks were set by hand, or with the wrong
+time zone in the manifest, and a wrong clock is otherwise silent.
 
-- The stop check from phase 1 reported +80 s and -50 s when a check by eye found the clocks
-  within 3 s. A dashcam picture is rarely still when the vehicle is stopped in traffic.
-- Matching the amount of motion in the picture to GPS speed (the first version of this brief)
-  gave correlations of 0.36 and 0.30 and two-minute answers scattered from -67 to +104 s. Asphalt
-  has too little texture: the road moves about 0.3 px a frame in a 320 px wide copy.
+The check was chosen by measuring on the real clips (11 December 2026). When the vehicle turns,
+the whole picture slides sideways, and the GPS heading changes at the same moment. Matching those
+two over a whole pass gave -0.25 s (correlation 0.64) and +0.35 s (0.42), each standing 0.30 or
+more above the next best offset. Shorter pieces are not reliable: 10 to 45 % of two-minute
+windows were wrong by up to 118 s, so the check is run once on the whole pass. Three other
+methods failed on the same footage and are not to be tried again: stops, the amount of motion
+against GPS speed (the first version of this brief), and pitch against acceleration.
 
-What works was found by measuring on the real clips (11 December 2026), not by reasoning. When the
-vehicle turns, the whole picture slides sideways, and the GPS heading changes at the same moment.
-Matching those two over a whole pass gave -0.25 s (correlation 0.64) and +0.35 s (0.42), each
-standing 0.30 or more above the next best offset. Free ten-minute windows all fell within 1 s of
-the whole-pass answer. Two-minute windows did not: 10 to 45 % of them were wrong by up to 118 s,
-because two minutes often hold too few bends. Stops and pitch were also tried and failed. This is
-why the method below locks on the whole pass and uses long windows only to check for drift.
-
-The thresholds below were set from those two passes of one survey. That is thin evidence. They
-are named constants so that a second survey can show whether they hold.
+The thresholds below rest on two passes of one survey. That is thin evidence. They are named
+constants so that a second survey can show whether they hold.
 
 ## Inputs
 
@@ -44,8 +40,9 @@ are named constants so that a second survey can show whether they hold.
 
 ## Sign convention
 
-`offset_s` is the number of seconds to add to a time taken from a clip filename to get GPS time.
-A camera clock that is 7 s fast gives `offset_s = -7`.
+`measured_offset_s` is the number of seconds that would have to be added to a time taken from a
+clip filename to get GPS time. A camera clock that is 7 s fast gives -7.
+`camera.clock_correction_s` in the manifest uses the same sign.
 
 Yaw and heading rate are both positive when the vehicle turns to the right.
 
@@ -60,16 +57,15 @@ Yaw and heading rate are both positive when the vehicle turns to the right.
   (https://docs.opencv.org/4.x/d4/dee/tutorial_optical_flow.html). Shrinking frames here is
   allowed because this measures motion only; say so in a comment. It must not be done in
   `condition/views.py` or `condition/frames.py`.
-- `estimate_offset(times, yaw, trackpoints) -> dict` with keys:
-  - `status`: `"verified"` or `"unverified"`.
-  - `offset_s`: the measured offset, or `None` when unverified. No candidate value is put here.
-  - `correlation`: strength of the match at the chosen offset, or `None`.
+- `check_clock(times, yaw, trackpoints) -> dict` with keys:
+  - `status`: `"confirmed"`, `"disagrees"` or `"unconfirmed"`.
+  - `measured_offset_s`: what the bends say, or `None` when unconfirmed. No candidate value is
+    put here.
+  - `correlation`: strength of the match at the best offset, or `None`.
   - `margin`: how far that correlation stands above the best one found more than 5 s away, or
     `None`.
-  - `windows`: ten-minute pieces of the pass, each starting five minutes after the last, each
-    `{"start_utc", "offset_s", "correlation"}`, with `offset_s` `None` where a piece gives no
-    answer. A pass shorter than ten minutes has an empty list.
-  - `reason`: empty when verified, otherwise a sentence a person can act on.
+  - `reason`: empty when confirmed, otherwise a sentence a person can act on. For a disagreement
+    it gives the measured value and names `camera.clock_correction_s`.
 - Method.
   1. GPS heading rate: positions put on a ten-a-second grid (not interpolated across a dropout
      longer than 3 s), averaged over 2 s, turned into a heading, and differenced. It is left out
@@ -78,52 +74,62 @@ Yaw and heading rate are both positive when the vehicle turns to the right.
   3. The two are compared by ordinary (signed) correlation at every offset within plus or minus
      120 s, in steps of 0.1 s, and the best is refined with a parabola through the peak. Signed,
      so that left and right bends both count.
-  4. The same search is run freely on each window.
-- A result is `verified` only when all of these hold: at least 60 s of video overlaps GPS heading
-  rate; the correlation is at least 0.3; the margin is at least 0.15; the best offset is not at
-  the edge of the search range; where there are windows, at least half of them give an answer
-  (correlation at least 0.3, margin at least 0.1, not at the edge); and every window that answers
-  agrees with the whole pass to within 1.5 s. Otherwise it is `unverified` with the reason.
-- A road with no bends cannot be measured this way. That is reported as unverified, not worked
-  round.
-- Thresholds are named constants in `config/parameters.py`.
+- The match is clear when at least 60 s of video overlaps GPS heading rate, the correlation is at
+  least 0.3, the margin is at least 0.15, and the best offset is not at the edge of the search
+  range.
+  - Clear, and within 1.5 s of zero: `confirmed`.
+  - Clear, and further from zero: `disagrees`.
+  - Not clear: `unconfirmed`. A road with no bends, too little video, a clock that jumped, and
+    clips that do not belong to the track all end here. That is reported, not worked round.
+- Thresholds, including the 1.5 s tolerance, are named constants in `config/parameters.py`.
 
-### 2. The `sync` stage
+### 2. The manifest
 
-`run_sync` measures every pass and writes `sync.json` with, per pass, `clock` (the dict above plus
-`accepted_unverified`, a boolean) and `clips`. The file is written even when the run then stops.
+`camera.clock_correction_s` is optional and defaults to 0. It is a number of seconds added to
+every clip time, entered by a person who has found the camera clock to be wrong. The software
+never writes it. `condition/survey.example.yaml` shows it, commented out.
 
-If any pass is unverified the command exits non-zero and its message names the passes and the
-switch `--accept-unverified-sync`. With that switch the run continues, `accepted_unverified` is
-recorded as true, and no offset is applied to that pass. The switch is for a person who has
-checked the clock by eye.
+### 3. The `sync` stage
+
+`run_sync` checks every pass, with the manifest's correction already added to its clip times, and
+writes `sync.json` with `clock_correction_s` and, per pass, `clock` (the dict above plus
+`accepted_unconfirmed`, a boolean) and `clips`. The file is written even when the run then stops.
+
+- All passes confirmed: the run goes on.
+- Any pass disagrees: the command exits non-zero and its message gives the measured value and
+  names `clock_correction_s`. No switch overrides this. The person finds out why, and either
+  fixes the inputs or enters the correction and runs again, after which the check should confirm.
+- Any pass unconfirmed: the command exits non-zero and its message names the switch
+  `--accept-unconfirmed-clock`. With that switch the run continues on the camera clock as it is
+  and `accepted_unconfirmed` is recorded as true. The switch is for a person who has checked the
+  clock another way, for example by filming the phone's clock at the start of the drive.
 
 `stop_check` and `--skip-stop-check` are removed. `video_motion_series` goes too if nothing uses
 it.
 
-### 3. The `frames` stage
+### 4. The `frames` stage
 
-`run_frames` reads `sync.json` and adds each pass's `offset_s` to its clip start times before
-choosing frames. It stops with a message that mentions the sync stage when `sync.json` is
-missing, has no result for a pass, or holds an unverified result that was not accepted. It never
-assumes an offset of zero on its own.
+`run_frames` uses the clip times with the manifest's correction added, and nothing else. It stops
+with a message that mentions the sync stage when `sync.json` is missing, has no result for a
+pass, was written with a different `clock_correction_s`, or holds a result that is neither
+confirmed nor accepted.
 
-### 4. Unit tests in `condition/tests/test_phase1.py`
+### 5. Unit tests in `condition/tests/test_phase1.py`
 
-The synthetic survey those tests use is a straight road, so its clock cannot be measured. These
+The synthetic survey those tests use is a straight road, so its clock cannot be confirmed. These
 changes, and only these, are allowed there:
 
 - `test_stop_check_verifies_good_clock_and_catches_bad` is replaced by a test that the straight
-  synthetic survey is reported unverified with no offset. Its check that a wrong time zone is an
-  error stays.
-- `test_cli_stops_on_failed_sync` is replaced by a test that the run stops on the unverified
-  clock and names `--accept-unverified-sync`.
-- The tests that run the whole pipeline pass `--accept-unverified-sync`, and their assertions on
-  `stop_check` in `sync.json` become assertions that `clock.accepted_unverified` is true.
+  synthetic survey is reported unconfirmed with no measured value. Its check that a wrong time
+  zone is an error stays.
+- `test_cli_stops_on_failed_sync` is replaced by a test that the run stops on the unconfirmed
+  clock and names `--accept-unconfirmed-clock`.
+- The tests that run the whole pipeline pass `--accept-unconfirmed-clock`, and their assertions
+  on `stop_check` in `sync.json` become assertions that `clock.accepted_unconfirmed` is true.
 
-No distance tolerance changes. A measured offset being applied is tested in `acceptance/stage02/`.
+No distance tolerance changes.
 
-### 5. Housekeeping
+### 6. Housekeeping
 
 Add `2` to `docs/build/built.txt` as the last step. Update `condition/README.md` and the
 `condition/` section of `CLAUDE.md`. Add `docs/build/stage-02-BLOCKED.md` from pull request 13
@@ -133,19 +139,17 @@ unchanged, as the record of the method that failed, and close pull request 13.
 
 `make verify STAGE=2` exits 0 and its last line is `STAGE 2 PASS`. That requires:
 
-1. Every test in `acceptance/stage02/` passes (21 tests; the real-footage test is skipped with a
+1. Every test in `acceptance/stage02/` passes (23 tests; the real-footage test is skipped with a
    printed reason when there is no survey to read).
 2. The acceptance tests of the stages in `docs/build/built.txt` and the unit tests pass.
 3. The rule checks report nothing.
 
 The real-footage test must also pass before the build's pull request is opened: both passes
-verified, each within 3 s of zero, with at least three windows answering. Run it in a cloud
-session that has the store settings (the survey is pulled from the bucket by
-`acceptance/conftest.py`) or with `TARA_SURVEY_DIR` set. It reads all 96 clips and takes about
-twelve minutes on four cores. If it fails, do not change the test or the thresholds to make it
-pass. Add the status, offset, correlation, margin, reason and window offsets for each pass to
-`docs/build/stage-02-BLOCKED.md`, and stop. A method that does not work on real footage is a
-finding for a person.
+confirmed. Run it in a cloud session that has the store settings (the survey is pulled from the
+bucket by `acceptance/conftest.py`) or with `TARA_SURVEY_DIR` set. It reads all 96 clips and
+takes about twelve minutes on four cores. If it fails, do not change the test or the thresholds
+to make it pass. Add the status, measured offset, correlation, margin and reason for each pass
+to `docs/build/stage-02-BLOCKED.md`, and stop. That is a finding for a person.
 
 ## Constraints
 
@@ -153,13 +157,14 @@ finding for a person.
 - No change under `acceptance/` or to `docs/build/stage-*.md`.
 - No change to `video/`, `engine/` or `app.py`. No API call. No new dependency.
 - No rating image is resized. `condition/views.py` and `condition/frames.py` stay free of resizing.
-- Nothing is guessed: an unverified clock never yields a number.
+- Nothing is guessed: an unconfirmed clock never yields a number, and a measured value is never
+  applied by the software.
 
 ## Not in scope
 
-Comparing the two passes (stage 3), reading the on-screen overlay, per-clip offsets, correcting
-drift within a pass (it was 0.2 to 0.7 s an hour on the real survey and is only checked), and a
-fallback for roads with no bends.
+Comparing the two passes (stage 3), reading the on-screen overlay, reading GPS recorded inside
+the video file, per-clip offsets, drift within a pass (0.2 to 0.7 s an hour on the real survey),
+a search for whole-hour time zone mistakes, and a second way to confirm a road with no bends.
 
 ## Goal command
 
@@ -168,4 +173,4 @@ fallback for roads with no bends.
 ```
 
 When it finishes, commit, push the branch and open a pull request titled
-"Stage 2: clock sync by yaw matching".
+"Stage 2: clock check against GPS".
