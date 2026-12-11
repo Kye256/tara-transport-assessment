@@ -81,7 +81,7 @@ venv/bin/python -m condition all survey.yaml      # or: sync | reference | frame
 
 | Stage | What it does | Output in `out_dir` |
 |---|---|---|
-| `sync` | Places each clip on the GPS clock using `camera.utc_offset_hours`, then checks it by comparing when the picture is still with when the GPS says the vehicle stopped. Stops the run if they disagree by more than 2 s. | `sync.json` |
+| `sync` | Places each clip in time from its filename (`camera.utc_offset_hours`, plus `camera.clock_correction_s` if a person set one), then checks each pass's camera clock against GPS by matching the picture's sideways slide to the GPS heading rate at bends (`condition/clock.py`). Result per pass: `confirmed`, `disagrees` or `unconfirmed`. | `sync.json` |
 | `reference` | Builds the chainage line from the primary pass and cuts it into fixed sections. | `centreline.json`, `sections.geojson` |
 | `frames` | For every 10 m of road and every pass, keeps the sharpest of three frames at native resolution, plus the crop that will be rated. Road with no GPS or no video is listed, not filled in. | `frames/`, `views/`, `frames.csv`, `coverage.json` |
 | `sheets` | One overview image per section and pass for a person to check. Thumbnails are for viewing only. | `sheets/index.html` |
@@ -89,8 +89,13 @@ venv/bin/python -m condition all survey.yaml      # or: sync | reference | frame
 Rules the code enforces:
 
 - A rating view is a pixel slice of the original frame. It is never resized. A view over 2576 px on the long edge or 4784 visual tokens raises an error, because the API would downscale it.
-- A stop check of `unverified` means the clips contain under 20 s of standstill, so the clock could not be confirmed. Check `sheets/` against a known landmark before trusting chainage.
+- The camera clock is used as it is. The clock check only confirms it; nothing it measures is applied. `measured_offset_s` in `sync.json` is the seconds that would have to be added to filename time to get GPS time (a clock 7 s fast gives -7).
+- `confirmed`: the bends match clearly (correlation at least 0.3, standing at least 0.15 above any offset more than 5 s away, at least 60 s of overlap) within 1.5 s of zero. The run goes on.
+- `disagrees`: a clear match further from zero. The run stops and no switch overrides it. Find out why; if the camera clock really was wrong, set `camera.clock_correction_s` in the manifest to the measured value and run again. The software never writes it.
+- `unconfirmed`: no clear match (a straight road, too little video, a clock that jumped, clips that do not belong to the GPX). No number is given. The run stops unless `--accept-unconfirmed-clock` is passed, for a person who checked the clock another way (for example by filming the phone clock at the start of the drive). That is recorded as `accepted_unconfirmed` in `sync.json`.
+- `frames` will not run unless `sync.json` holds a confirmed or accepted result for every pass, written with the same `clock_correction_s`.
+- Shrunk grey frames are used only to measure motion for the clock check (`condition/clock.py`), never for rating.
 - Passes may share one clips folder. Each pass uses only the clips that overlap its GPX in time, so unrelated footage in the folder is ignored.
 - Clip names must contain the start time as `YYYYMMDD_HHMMSS` (underscores optional).
 
-Tests: `venv/bin/python -m pytest condition/tests` (synthetic GPX and video, about 3 s).
+Tests: `venv/bin/python -m pytest condition/tests` (synthetic GPX and video).

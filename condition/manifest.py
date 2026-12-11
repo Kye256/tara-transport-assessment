@@ -24,6 +24,7 @@ class Camera:
 
     utc_offset_hours: float
     crop: Crop | None = None
+    clock_correction_s: float = 0.0  # seconds a person has found the camera clock to be out; added to clip times
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,7 @@ def load_manifest(path: str | Path) -> Manifest:
     crop = cam.get("crop")
     camera = Camera(
         utc_offset_hours=float(need(cam, "utc_offset_hours", "camera")),
+        clock_correction_s=float(cam.get("clock_correction_s", 0.0)),
         crop=Crop(**{k: int(crop[k]) for k in ("x", "y", "width", "height")}) if crop else None,
     )
     passes = tuple(
