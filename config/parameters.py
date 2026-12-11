@@ -204,6 +204,13 @@ CLOCK_FLOW_PAIRS_PER_S = 10.0    # pairs of consecutive frames compared per seco
 CLOCK_MOTION_WIDTH_PX = 320      # width of the small grey copy used to measure motion only
 CLOCK_YAW_ROWS = (0.30, 0.60)    # band of the picture, as fractions of its height, whose sideways motion is read
 
+# --- Referencing (condition engine, stage 3) ---
+ROAD_LIMIT_MAX_DISTANCE_M = 50.0  # a road start or end point further than this from the primary track is an error
+PASS_MAX_LATERAL_M = 15.0         # a pass whose track sits further than this from the reference line is flagged off_line
+PASS_SEARCH_M = 100.0             # trackpoints further than this from the reference line are not on this road at all
+PASS_MAX_GPS_GAP_S = 3.0          # coverage is not counted across a longer GPS gap
+PASS_MIN_COVERAGE = 0.5           # a pass covers a section when its track spans at least this share of it
+
 
 # ---------------------------------------------------------------------------
 # Basemap tiles
