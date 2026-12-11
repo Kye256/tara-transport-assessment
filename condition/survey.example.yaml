@@ -19,6 +19,9 @@ camera:
   utc_offset_hours: 3              # REQUIRED. Zone of the time in the clip FILENAMES (EAT = 3).
   # clock_correction_s: -7         # Only if the clock check found the camera clock wrong and you know why.
                                    # Seconds added to every clip time (-7 for a clock 7 s fast).
+  # view_ahead_m: 11              # How far ahead of the vehicle the road in the middle of the rating view
+                                   # lies, in metres. Measure it for your camera mounting. Without it, frames
+                                   # are placed by where the vehicle was.
   # crop:                          # Needed only if frames are larger than 2576 px on the long edge.
   #   x: 632                       # A crop is cut out at native resolution, never resized.
   #   y: 704                       # Largest crop the API takes untouched is 2576 x 1456.
