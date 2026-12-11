@@ -199,3 +199,14 @@ def test_copies_under_one_name_with_no_matching_checksum_are_refused(setup: dict
     with pytest.raises(StoreError, match="2 copies in the Drive folder and none has the checksum"):
         _copy(setup, execute=True)
     assert setup["bucket"].puts() == []
+
+
+def test_service_account_key_is_read_as_json_or_base64() -> None:
+    import base64
+    key = {"client_email": "a@b.iam.gserviceaccount.com", "private_key": "-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----\n"}
+    text = json.dumps(key, indent=2)
+    assert drive_copy._key_info(text) == key
+    assert drive_copy._key_info(base64.b64encode(text.encode()).decode() + "\n") == key
+    for bad in ("not a key", base64.b64encode(b"[1, 2]").decode(), '{"type": "service_account"}'):
+        with pytest.raises(StoreError, match="TARA_DRIVE_SERVICE_ACCOUNT_JSON"):
+            drive_copy._key_info(bad)
