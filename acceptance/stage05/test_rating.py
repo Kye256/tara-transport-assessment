@@ -95,7 +95,11 @@ def _walk(node):
 
 def test_schema_asks_only_for_what_a_dashcam_can_show():
     schema = M.answer_schema(METHOD)
-    assert sorted(schema["properties"]["distresses"]["properties"]) == sorted(ASKED)
+    # Stage 16 makes the distresses a list of one item shape, because the API refused the larger schema.
+    # Both forms are read here so this test holds before and after that build.
+    d = schema["properties"]["distresses"]
+    ids = d["items"]["properties"]["id"]["enum"] if d.get("type") == "array" else list(d["properties"])
+    assert sorted(ids) == sorted(ASKED)
     text = json.dumps(schema)
     for hidden in NOT_ASKED:
         assert f'"{hidden}"' not in text
@@ -155,7 +159,7 @@ def test_absent_cannot_be_said_of_road_nobody_saw():
 
 def test_prompt_is_versioned_and_asks_only_for_visible_distresses():
     p = M.render_prompt(METHOD)
-    assert p.version == "section_v1" and len(p.sha256) == 64
+    assert p.version == M.DEFAULT_PROMPT_VERSION and len(p.sha256) == 64          # section_v2 from stage 16 on
     assert M.render_prompt(METHOD).sha256 == p.sha256
     for d in ASKED:
         assert f"[{d}]" in p.text
