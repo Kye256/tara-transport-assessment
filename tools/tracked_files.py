@@ -29,6 +29,7 @@ FORBIDDEN_NAMES: dict[str, str] = {
     "ingest.json": "survey inventory",
     "sync.json": "clock sync result",
     "store-manifest.json": "store manifest",
+    "outputs-manifest.json": "outputs store manifest",
     "survey.yaml": "survey manifest",
     "survey.draft.yaml": "survey manifest",
     ".env": "environment file",
