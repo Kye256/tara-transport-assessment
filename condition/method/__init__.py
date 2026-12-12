@@ -17,7 +17,7 @@ import yaml
 
 DEFAULT_PATH = Path(__file__).with_name("recap_flexible.yaml")
 PROMPT_DIR = Path(__file__).with_name("prompts")
-DEFAULT_PROMPT_VERSION = "section_v1"
+DEFAULT_PROMPT_VERSION = "section_v2"
 
 DASHCAM_LEVELS = ("yes", "partly", "no")
 REQUIRED_DISTRESS_KEYS = ("dashcam", "dashcam_reason", "source", "vci_weight")
@@ -126,38 +126,76 @@ def _closed(properties: dict[str, Any]) -> dict[str, Any]:
 
 
 def answer_schema(method: Method) -> dict[str, Any]:
-    """The JSON schema of one section answer.
+    """The JSON schema of one section answer as the model gives it: frames, a list of distresses, a comment.
 
-    It depends only on the method, so it is identical for every request and its compiled form can
-    be reused. It uses only what Claude structured outputs accept: closed objects with every
-    property required, ``enum``, ``const`` and ``anyOf``; no numeric, length or conditional
-    keywords. Rules it cannot express are checked by ``validate_answer``.
+    One small item shape, every field required, no union: the API refuses a larger grammar.
+    ``answer_from_wire`` turns the list into the answer the rest of the engine reads.
     """
     frame = _closed({
         "frame": {"type": "integer"},
         "road_visible": {"type": "string", "enum": list(method.data["road_visible"])},
         "hidden_by": {"type": "string"},
     })
-    distresses: dict[str, Any] = {}
-    for item in method.asked:
-        present: dict[str, Any] = {
-            "status": {"type": "string", "const": "present"},
-            "degree": {"type": "integer", "enum": list(PRESENT_DEGREES)},
-            "frames": {"type": "array", "items": {"type": "integer"}},
-        }
-        if item.get("count"):
-            present["count"] = {"type": "integer"}
-        distresses[item["id"]] = {"anyOf": [
-            _closed(present),
-            _closed({"status": {"type": "string", "const": "absent"}}),
-            _closed({"status": {"type": "string", "const": "not_assessable"},
-                     "reason": {"type": "string"}}),
-        ]}
+    item = _closed({
+        "id": {"type": "string", "enum": [d["id"] for d in method.asked]},
+        "status": {"type": "string", "enum": list(STATUSES)},
+        "degree": {"type": "integer", "enum": [0, *PRESENT_DEGREES]},
+        "frames": {"type": "array", "items": {"type": "integer"}},
+        "count": {"type": "integer"},
+        "reason": {"type": "string"},
+    })
     return _closed({
         "frames": {"type": "array", "items": frame},
-        "distresses": _closed(distresses),
+        "distresses": {"type": "array", "items": item},
         "comment": {"type": "string"},
     })
+
+
+def answer_from_wire(method: Method, wire: dict[str, Any]) -> dict[str, Any]:
+    """Turn the model's list of distresses into the answer keyed by distress id. Raises AnswerError."""
+    if not isinstance(wire, dict):
+        raise AnswerError("an answer is an object with frames, distresses and comment")
+    entries = wire.get("distresses")
+    if isinstance(entries, dict):
+        return wire
+    if not isinstance(entries, list):
+        raise AnswerError("distresses must be a list with each distress asked exactly once")
+    asked = {item["id"]: item for item in method.asked}
+    found: dict[str, dict[str, Any]] = {}
+    for e in entries:
+        did = e.get("id") if isinstance(e, dict) else None
+        if did not in asked:
+            raise AnswerError(f"distresses not asked of a rater: {did!r}")
+        if did in found:
+            raise AnswerError(f"{did}: answered twice")
+        for key in ("status", "degree", "frames", "count", "reason"):
+            if key not in e:
+                raise AnswerError(f"{did}: {key} missing")
+        status = e["status"]
+        if status == "present":
+            if e["degree"] not in PRESENT_DEGREES:
+                raise AnswerError(f"{did}: present needs a degree of 1 to 5, got {e['degree']!r}")
+            out = {"status": status, "degree": e["degree"], "frames": e["frames"]}
+            if asked[did].get("count"):
+                out["count"] = e["count"]
+            elif e["count"] != 0:
+                raise AnswerError(f"{did}: no count is asked for this distress; give count 0, got {e['count']!r}")
+        elif status in ("absent", "not_assessable"):
+            if e["degree"] != 0 or e["frames"] != [] or e["count"] != 0:
+                raise AnswerError(f"{did}: {status} goes with degree 0, no frames and count 0; got degree "
+                                  f"{e['degree']!r}, frames {e['frames']!r}, count {e['count']!r}")
+            out = {"status": status}
+            if status == "not_assessable":
+                if not str(e["reason"] or "").strip():
+                    raise AnswerError(f"{did}: not_assessable needs a reason")
+                out["reason"] = e["reason"]
+        else:
+            raise AnswerError(f"{did}: status must be one of {STATUSES}, got {status!r}")
+        found[did] = out
+    missing = [did for did in asked if did not in found]
+    if missing:
+        raise AnswerError(f"distresses missing from the answer: {missing}")
+    return {**wire, "distresses": {did: found[did] for did in asked}}
 
 
 def _check_frames(method: Method, frames: Any, n_frames: int) -> set[int]:

@@ -17,7 +17,7 @@ from typing import Any
 
 from condition import rating
 from condition.ledger import Ledger
-from condition.method import AnswerError, Method, Prompt, answer_schema
+from condition.method import AnswerError, Method, Prompt, answer_from_wire, answer_schema
 from config import parameters as P
 
 MEDIA_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}
@@ -312,6 +312,7 @@ def row_from_result(method: Method, record: dict, job: dict, run_id: str, result
             "spacing_m": job["spacing_m"], "model": record["model"],
             "prompt_version": record["prompt_version"], "image_sha256": [f["view_sha256"] for f in job["frames"]]}
     try:
+        answer = answer_from_wire(method, answer)
         row = rating.section_rating(method, answer, meta)
     except AnswerError as e:
         return _failed(record, job, run_id, "invalid_answer", str(e), text, billed)
@@ -375,6 +376,66 @@ def collect(out_dir: str | Path, method: Method, prompt: Prompt, run_id: str, cl
             "max_output_tokens_rated": max(billed_rated) if billed_rated else None}
 
 
+def schema_sha256(method: Method) -> str:
+    """The hash of the answer schema, which a schema check is recorded against."""
+    return hashlib.sha256(json.dumps(answer_schema(method), sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _checks_path(out_dir: str | Path) -> Path:
+    return Path(out_dir) / "ratings" / "schema_checks.jsonl"
+
+
+def schema_checked(out_dir: str | Path, method: Method, model: str) -> bool:
+    """True when the latest recorded check of this model says the API accepts the present schema."""
+    path = _checks_path(out_dir)
+    if not path.exists():
+        return False
+    sha = schema_sha256(method)
+    last = None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            e = json.loads(line)
+            if e["model"] == model:
+                last = e
+    return bool(last and last["schema_sha256"] == sha and last["ok"] is True)
+
+
+def check_schema(out_dir: str | Path, method: Method, model: str, run_id: str, cap_usd: float | None = None,
+                 execute: bool = False, client: Any = None) -> dict[str, Any]:
+    """Ask the real API, with one small text-only request, whether it accepts the answer schema."""
+    _check_model(model)
+    _run_dir(out_dir, run_id)
+    done: dict[str, Any] = {"run_id": run_id, "model": model, "schema_sha256": schema_sha256(method),
+                            "executed": False, "ok": None, "error": None, "cost_usd": None}
+    if not execute:
+        return done
+    if cap_usd is None:
+        raise RaterError("a schema check is a paid request and needs --cap-usd")
+    if client is None:
+        raise RaterError("a schema check needs an API client")
+    price = _price(model)
+    ceiling = (P.RATING_REQUEST_OVERHEAD_TOKENS * price["input"]
+               + P.RATING_SCHEMA_CHECK_MAX_TOKENS * price["output"]) / 1e6
+    ledger = _ledger(out_dir)
+    ledger.reserve(run_id, ceiling, cap_usd, model=model, requests=1)
+    try:
+        message = client.messages.create(
+            model=model, max_tokens=P.RATING_SCHEMA_CHECK_MAX_TOKENS,
+            messages=[{"role": "user", "content": "Schema check. Answer with any valid object."}],
+            output_config={"format": {"type": "json_schema", "schema": answer_schema(method)}})
+    except Exception as e:
+        if getattr(e, "status_code", None) != 400:
+            raise RaterError(f"the schema check could not be made: {e}") from e
+        done.update(executed=True, ok=False, error=str(e), cost_usd=0)
+    else:
+        cost = (int(message.usage.input_tokens) * price["input"] + int(message.usage.output_tokens) * price["output"]) / 1e6
+        done.update(executed=True, ok=True, cost_usd=cost)
+    ledger.settle(run_id, done["cost_usd"])
+    with open(_checks_path(out_dir), "a", encoding="utf-8") as f:
+        f.write(json.dumps(done) + "\n")
+    return done
+
+
 def main(argv: list[str]) -> int:
     """``python -m condition rate MANIFEST --model M --run-id R``: a dry run unless ``--execute`` is given."""
     import argparse
@@ -396,6 +457,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--cap-usd", type=float, help="the most all runs in this survey's ledger may cost; needed with --execute")
     ap.add_argument("--execute", action="store_true", help="send the batch; this spends money")
     ap.add_argument("--collect", action="store_true", help="fetch the results of a run already sent")
+    ap.add_argument("--check-schema", action="store_true", help="ask the API whether it accepts the answer schema")
     a = ap.parse_args(argv)
     try:
         if a.execute and a.collect:
@@ -410,6 +472,19 @@ def main(argv: list[str]) -> int:
         if a.execute or a.collect:
             import anthropic  # the key comes from the environment, never from a file
             client = anthropic.Anthropic()
+        if a.check_schema:
+            done = check_schema(m.out_dir, method, a.model, a.run_id, a.cap_usd, a.execute, client)
+            if not done["executed"]:
+                print(f"[rate] {a.run_id}: DRY RUN, nothing sent. With --execute one small text-only request "
+                      f"asks {a.model} whether it accepts the answer schema.")
+                return 0
+            if not done["ok"]:
+                raise RaterError(f"{a.model} refused the answer schema: {done['error']}")
+            print(f"[rate] {a.run_id}: {a.model} accepted the answer schema, ${done['cost_usd']:.4f}")
+            return 0
+        if a.execute and not schema_checked(m.out_dir, method, a.model):
+            raise RaterError(f"{a.model} has not accepted the present answer schema in this survey's records; "
+                             "run with --check-schema first")
         if a.collect:
             done = collect(m.out_dir, method, prompt, a.run_id, client)
             if done is None:
