@@ -17,7 +17,7 @@ import yaml
 
 DEFAULT_PATH = Path(__file__).with_name("recap_flexible.yaml")
 PROMPT_DIR = Path(__file__).with_name("prompts")
-DEFAULT_PROMPT_VERSION = "section_v1"
+DEFAULT_PROMPT_VERSION = "section_v2"
 
 DASHCAM_LEVELS = ("yes", "partly", "no")
 REQUIRED_DISTRESS_KEYS = ("dashcam", "dashcam_reason", "source", "vci_weight")
@@ -126,38 +126,114 @@ def _closed(properties: dict[str, Any]) -> dict[str, Any]:
 
 
 def answer_schema(method: Method) -> dict[str, Any]:
-    """The JSON schema of one section answer.
+    """The JSON schema of one section answer, as the model writes it (the wire form).
 
-    It depends only on the method, so it is identical for every request and its compiled form can
-    be reused. It uses only what Claude structured outputs accept: closed objects with every
-    property required, ``enum``, ``const`` and ``anyOf``; no numeric, length or conditional
-    keywords. Rules it cannot express are checked by ``validate_answer``.
+    ``distresses`` is a list of one closed item shape: ``id`` (an enum of the distresses asked, in
+    method order), ``status``, ``degree`` (0 to 5), ``frames``, ``count`` and ``reason``, every
+    field required. There is no ``anyOf``, ``$ref`` or list-valued ``type``: the API compiles a
+    schema into a grammar and refused the stage 5 form (one object per distress, each a choice of
+    three shapes) as too large. It depends only on the method, so it is identical for every
+    request. ``answer_from_wire`` turns an answer in this form into the stage 5 answer, and rules
+    the schema cannot express are checked there and in ``validate_answer``.
     """
     frame = _closed({
         "frame": {"type": "integer"},
         "road_visible": {"type": "string", "enum": list(method.data["road_visible"])},
         "hidden_by": {"type": "string"},
     })
-    distresses: dict[str, Any] = {}
-    for item in method.asked:
-        present: dict[str, Any] = {
-            "status": {"type": "string", "const": "present"},
-            "degree": {"type": "integer", "enum": list(PRESENT_DEGREES)},
-            "frames": {"type": "array", "items": {"type": "integer"}},
-        }
-        if item.get("count"):
-            present["count"] = {"type": "integer"}
-        distresses[item["id"]] = {"anyOf": [
-            _closed(present),
-            _closed({"status": {"type": "string", "const": "absent"}}),
-            _closed({"status": {"type": "string", "const": "not_assessable"},
-                     "reason": {"type": "string"}}),
-        ]}
+    item = _closed({
+        "id": {"type": "string", "enum": [d["id"] for d in method.asked]},
+        "status": {"type": "string", "enum": list(STATUSES)},
+        "degree": {"type": "integer", "enum": [0, *PRESENT_DEGREES]},
+        "frames": {"type": "array", "items": {"type": "integer"}},
+        "count": {"type": "integer"},
+        "reason": {"type": "string"},
+    })
     return _closed({
         "frames": {"type": "array", "items": frame},
-        "distresses": _closed(distresses),
+        "distresses": {"type": "array", "items": item},
         "comment": {"type": "string"},
     })
+
+
+WIRE_FIELDS = ("id", "status", "degree", "frames", "count", "reason")
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _from_wire_item(item: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]:
+    """One list entry as the stage 5 answer for its distress. Raises AnswerError on a contradiction."""
+    did = item["id"]
+    for key in WIRE_FIELDS:
+        if key not in entry:
+            raise AnswerError(f"{did}: {key} missing")
+    status, degree, frames, count = entry["status"], entry["degree"], entry["frames"], entry["count"]
+    if status not in STATUSES:
+        raise AnswerError(f"{did}: status must be one of {STATUSES}, got {status!r}")
+    if not _is_int(degree):
+        raise AnswerError(f"{did}: degree must be an integer, got {degree!r}")
+    if not _is_int(count):
+        raise AnswerError(f"{did}: count must be an integer, got {count!r}")
+    if not isinstance(frames, list):
+        raise AnswerError(f"{did}: frames must be a list, got {frames!r}")
+    if not isinstance(entry["reason"], str):
+        raise AnswerError(f"{did}: reason must be text, got {entry['reason']!r}")
+    if status == "present":
+        if degree not in PRESENT_DEGREES:
+            raise AnswerError(f"{did}: present needs a degree of 1 to 5, got {degree!r}")
+        out: dict[str, Any] = {"status": "present", "degree": degree, "frames": frames}
+        if item.get("count"):
+            out["count"] = count
+        elif count != 0:
+            raise AnswerError(f"{did}: a count of {count} was given, but no count is asked for this distress")
+        return out
+    if degree != 0 or frames or count != 0:
+        raise AnswerError(f"{did}: {status} cannot carry a degree, frames or a count; "
+                          f"got degree {degree}, frames {frames}, count {count}")
+    if status == "absent":
+        return {"status": "absent"}
+    if not entry["reason"].strip():
+        raise AnswerError(f"{did}: not_assessable needs a reason")
+    return {"status": "not_assessable", "reason": entry["reason"]}
+
+
+def answer_from_wire(method: Method, wire: Any) -> dict[str, Any]:
+    """Turn an answer in the list form of ``answer_schema`` into the stage 5 answer.
+
+    ``frames`` and ``comment`` pass through. Each distress becomes ``{"status": "present",
+    "degree", "frames"[, "count"]}``, ``{"status": "absent"}`` or ``{"status": "not_assessable",
+    "reason"}``, keyed by id in method order. Raises AnswerError, naming the distress, when a
+    distress asked is missing, appears twice or was not asked, a field is missing, or an entry
+    contradicts itself (a degree, frame or count on an absent or not assessable distress, a
+    present one without a degree of 1 to 5, a count where none is asked, a not assessable one
+    without a reason). Nothing is repaired. An answer whose ``distresses`` is already keyed by id is
+    returned unchanged, so stored rows still read. Rules that need the frames stay in
+    ``validate_answer``.
+    """
+    if not isinstance(wire, dict):
+        raise AnswerError("an answer is an object with frames, distresses and comment")
+    given = wire.get("distresses")
+    if isinstance(given, dict):
+        return wire
+    if not isinstance(given, list):
+        raise AnswerError(f"distresses must be a list, one entry per distress asked; got {given!r}")
+    asked = {item["id"]: item for item in method.asked}
+    found: dict[str, dict[str, Any]] = {}
+    for position, entry in enumerate(given, 1):
+        if not isinstance(entry, dict) or "id" not in entry:
+            raise AnswerError(f"distress entry {position}: id missing")
+        did = entry["id"]
+        if did not in asked:
+            raise AnswerError(f"distress entry {position}: {did!r} was not asked of a rater")
+        if did in found:
+            raise AnswerError(f"{did}: appears twice in the answer")
+        found[did] = _from_wire_item(asked[did], entry)
+    missing = [did for did in asked if did not in found]
+    if missing:
+        raise AnswerError(f"distresses missing from the answer: {missing}")
+    return {**wire, "distresses": {did: found[did] for did in asked}}
 
 
 def _check_frames(method: Method, frames: Any, n_frames: int) -> set[int]:
