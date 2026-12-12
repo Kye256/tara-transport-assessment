@@ -50,6 +50,39 @@ venv/bin/python -m condition store pull <id> --to <folder>
 - Not yet confirmed against a real bucket: this was built and tested against a stand-in. If R2
   refuses an upload, the fix belongs in `client_from_env` and is recorded here.
 
+### Keep prepared outputs in the store
+
+Preparing a whole survey (clock check, reference line, about 6,500 native frames) takes about 1.5
+hours. A verified copy of the prepared outputs can be kept in a separate private bucket, so a fresh
+cloud machine pulls them in minutes instead.
+
+```
+venv/bin/python -m condition store push-outputs survey.yaml --survey-id <id> --name <name>            # dry run
+venv/bin/python -m condition store push-outputs survey.yaml --survey-id <id> --name <name> --execute  # send
+venv/bin/python -m condition store pull-outputs survey.yaml --survey-id <id> --name <name>
+```
+
+- Settings: `TARA_STORE_ENDPOINT` (the same account), `TARA_OUTPUTS_BUCKET`,
+  `TARA_OUTPUTS_ACCESS_KEY_ID`, `TARA_OUTPUTS_SECRET_ACCESS_KEY`: a read and write token limited to
+  the outputs bucket. R2 tokens can be limited to buckets but not to folders, so the footage key
+  stays read-only. The outputs commands never use the footage key, and the footage commands never
+  use this one. The dry run needs no settings.
+- What is sent, from the manifest's output folder: `sync.json`, `centreline.json`,
+  `sections.geojson`, `reference.json`, `pass_agreement.csv`, `frames.csv`, `section_frames.csv`,
+  `coverage.json`, and every `frame_path` and `view_path` of the `frames.csv` rows with status `ok`.
+  Nothing else: not `ratings/`, not `sheets/` (rebuild them with `python -m condition sheets`).
+- Checked before anything is sent: all eight files present, every listed frame present, every
+  view's SHA-256 as `frames.csv` records it, no unlisted file under `frames/` or `views/`, and no
+  frame path outside those folders.
+- Layout: `surveys/<id>/outputs/<name>/files/...` and `.../outputs-manifest.json` (survey id, name,
+  time, commit, survey settings, size and SHA-256 of every file), written last. A name is never
+  overwritten: a push of the same outputs does nothing, a push of different ones is refused.
+- `pull-outputs` is refused, with nothing written, when the stored settings (`store.settings_of`:
+  chainage origin, road end, camera, passes, section length, frame spacing, image format; no paths)
+  differ from this `survey.yaml`, or when a file already in the output folder differs from the
+  stored copy. It prints the commit the outputs were made at; the commit is recorded, not enforced.
+- Ratings are not stored. Copy `ratings/` somewhere safe after each `rate --execute`.
+
 ### Copy a survey from Google Drive into the store
 
 When the clips are already in a Google Drive folder, a cloud session can copy them to the store so
