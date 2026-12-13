@@ -17,7 +17,7 @@ from typing import Any
 
 from condition import rating
 from condition.ledger import Ledger
-from condition.method import AnswerError, Method, Prompt, answer_schema
+from condition.method import AnswerError, Method, Prompt, answer_from_wire, answer_schema
 from config import parameters as P
 
 MEDIA_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}
@@ -312,6 +312,7 @@ def row_from_result(method: Method, record: dict, job: dict, run_id: str, result
             "spacing_m": job["spacing_m"], "model": record["model"],
             "prompt_version": record["prompt_version"], "image_sha256": [f["view_sha256"] for f in job["frames"]]}
     try:
+        answer = answer_from_wire(method, answer)
         row = rating.section_rating(method, answer, meta)
     except AnswerError as e:
         return _failed(record, job, run_id, "invalid_answer", str(e), text, billed)
@@ -375,6 +376,93 @@ def collect(out_dir: str | Path, method: Method, prompt: Prompt, run_id: str, cl
             "max_output_tokens_rated": max(billed_rated) if billed_rated else None}
 
 
+SCHEMA_CHECK_TEXT = "This request only checks that the answer format is accepted. Reply with any answer."
+
+
+def schema_sha256(method: Method) -> str:
+    """SHA-256 of the answer schema as compact JSON with sorted keys; a check counts only for this hash."""
+    text = json.dumps(answer_schema(method), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _checks_path(out_dir: str | Path) -> Path:
+    return Path(out_dir) / "ratings" / "schema_checks.jsonl"
+
+
+def _full_price_usd(model: str, input_tokens: int, output_tokens: int) -> float:
+    price = _price(model)
+    return (input_tokens * price["input"] + output_tokens * price["output"]) / 1e6
+
+
+def schema_check_ceiling_usd(method: Method, model: str) -> float:
+    """The most one schema check can cost at full price, counted high like ``cost_ceiling_usd``."""
+    text = len(SCHEMA_CHECK_TEXT) + len(json.dumps(answer_schema(method)))
+    tokens_in = math.ceil(text / P.RATING_TEXT_CHARS_PER_TOKEN) + P.RATING_REQUEST_OVERHEAD_TOKENS
+    return _full_price_usd(model, tokens_in, P.RATING_SCHEMA_CHECK_MAX_TOKENS)
+
+
+def check_schema(out_dir: str | Path, method: Method, model: str, run_id: str, cap_usd: float | None = None,
+                 execute: bool = False, client: Any = None) -> dict[str, Any]:
+    """Ask the real API, once, whether it accepts the answer schema for ``model``.
+
+    Without ``execute`` nothing is sent or written and ``ok`` is None. With it, ``cap_usd`` is
+    required; a small ceiling is reserved in the ledger under ``run_id``, and one text-only request
+    with ``RATING_SCHEMA_CHECK_MAX_TOKENS`` of output and the answer schema is sent directly (not
+    batched). Any answer means the schema compiled (``ok`` True, cost at full price from the
+    reported tokens); an error with status 400 means it was refused (``ok`` False, ``error`` its
+    text, cost 0). Any other failure raises RaterError: the check was not made, nothing is recorded
+    and the reservation stays. A check that was made is settled in the ledger and appended to
+    ``ratings/schema_checks.jsonl``.
+    """
+    _check_model(model)
+    _run_dir(out_dir, run_id)  # checks the run id
+    done: dict[str, Any] = {"run_id": run_id, "model": model, "schema_sha256": schema_sha256(method),
+                            "executed": False, "ok": None, "error": None, "cost_usd": 0.0}
+    if not execute:
+        return done
+    if cap_usd is None:
+        raise RaterError("a schema check is a paid request and needs --cap-usd, the most all runs in this "
+                         "ledger may cost")
+    if client is None:
+        raise RaterError("a schema check needs an API client")
+    ceiling = schema_check_ceiling_usd(method, model)
+    ledger = _ledger(out_dir)
+    ledger.reserve(run_id, ceiling, cap_usd, model=model, purpose="schema_check")
+    try:
+        response = client.messages.create(
+            model=model, max_tokens=P.RATING_SCHEMA_CHECK_MAX_TOKENS,
+            messages=[{"role": "user", "content": SCHEMA_CHECK_TEXT}],
+            output_config={"format": {"type": "json_schema", "schema": answer_schema(method)}})
+    except Exception as e:  # noqa: BLE001 - sorted into refused (400) and not made (anything else)
+        if getattr(e, "status_code", None) != 400:
+            raise RaterError(f"the schema check for {model} could not be made: {e}") from e
+        done.update(executed=True, ok=False, error=str(e), cost_usd=0.0)
+    else:
+        usage = response.usage
+        cost = _full_price_usd(model, int(usage.input_tokens), int(usage.output_tokens))
+        done.update(executed=True, ok=True, error=None, cost_usd=cost)
+    ledger.settle(run_id, done["cost_usd"], schema_check=done["ok"])
+    path = _checks_path(out_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(done) + "\n")
+    return done
+
+
+def schema_checked(out_dir: str | Path, method: Method, model: str) -> bool:
+    """True when the latest recorded schema check for ``model`` passed and was made on the present schema."""
+    path = _checks_path(out_dir)
+    if not path.exists():
+        return False
+    latest = None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            entry = json.loads(line)
+            if entry.get("model") == model:
+                latest = entry
+    return bool(latest and latest.get("ok") is True and latest.get("schema_sha256") == schema_sha256(method))
+
+
 def main(argv: list[str]) -> int:
     """``python -m condition rate MANIFEST --model M --run-id R``: a dry run unless ``--execute`` is given."""
     import argparse
@@ -396,16 +484,40 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--cap-usd", type=float, help="the most all runs in this survey's ledger may cost; needed with --execute")
     ap.add_argument("--execute", action="store_true", help="send the batch; this spends money")
     ap.add_argument("--collect", action="store_true", help="fetch the results of a run already sent")
+    ap.add_argument("--check-schema", action="store_true",
+                    help="ask the API once, text only, whether it accepts the answer schema for --model; "
+                         "a paid run needs a passed check")
     a = ap.parse_args(argv)
     try:
         if a.execute and a.collect:
             raise RaterError("give --execute or --collect, not both")
+        if a.check_schema and (a.collect or a.sections or a.pilot is not None):
+            raise RaterError("--check-schema takes only --model, --run-id, --cap-usd and --execute")
         if a.execute and a.cap_usd is None:
             raise RaterError("--execute needs --cap-usd, the most all runs in this survey's ledger may cost")
         _check_model(a.model)
         m = load_manifest(a.manifest)
         method = load_method()
         prompt = render_prompt(method)
+        if a.check_schema:
+            client = None
+            if a.execute:
+                import anthropic  # the key comes from the environment, never from a file
+                client = anthropic.Anthropic()
+            done = check_schema(m.out_dir, method, a.model, a.run_id, a.cap_usd, a.execute, client)
+            if not done["executed"]:
+                print(f"[rate] {a.run_id}: schema check for {a.model} (schema {done['schema_sha256'][:12]}), "
+                      "DRY RUN, nothing sent")
+                return 0
+            if not done["ok"]:
+                print(f"ERROR: the API refused the answer schema for {a.model}: {done['error']}", file=sys.stderr)
+                return 1
+            print(f"[rate] {a.run_id}: the answer schema was accepted by {a.model} "
+                  f"(schema {done['schema_sha256'][:12]}), ${done['cost_usd']:.4f}")
+            return 0
+        if a.execute and not schema_checked(m.out_dir, method, a.model):
+            raise RaterError(f"no passed schema check for {a.model} on the present answer schema; run "
+                             f"rate --check-schema --model {a.model} --run-id <new id> --cap-usd X --execute first")
         client = None
         if a.execute or a.collect:
             import anthropic  # the key comes from the environment, never from a file

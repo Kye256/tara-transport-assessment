@@ -283,6 +283,9 @@ RATING_BATCH_BUDGET_BYTES = 200_000_000
 # Own settings, not tuned; they change only on calibration data (standing rule 4).
 RATING_MAX_TOKENS = 6000            # output allowance per request, thinking included
 RATING_EFFORT = "high"              # output_config.effort
+# The schema check (stage 16): one direct, text-only request that only has to show the API compiles
+# the answer schema. Any answer at all proves that, so the output is kept as small as possible.
+RATING_SCHEMA_CHECK_MAX_TOKENS = 16
 # Used only for the cost ceiling, which must err high. Text is counted at 3 characters a token
 # (English prose runs nearer 4), and a fixed allowance covers the JSON schema, the frame labels and
 # the request wrapper (the schema alone is about 1,000 tokens).
