@@ -7,6 +7,7 @@ dashcam cannot measure is written as if it had been. No test uses the network or
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import math
 import os
@@ -304,6 +305,18 @@ def test_what_the_dataset_does_not_hold_is_a_file_of_its_own(road):
     assert {d["id"] for d in METHOD.distresses if d["dashcam"] == "no"} <= set(rows)
     assert {"iri", "is_index", "vci_category", "roadside_and_equity"} <= set(rows)
     assert all(len(reason) > 20 for reason in rows.values())
+
+
+def test_every_row_of_condition_says_where_it_comes_from(road):
+    for path in [folder(road) / "sections.csv", folder(road) / "hdm4_sections.csv", *folder(road).glob("segments_*.csv")]:
+        for r in read(path):
+            assert r["models"] == "claude-fable-5-2;claude-opus-5-5" and r["prompt_versions"] == "section_v2", path.name
+            assert r["method_version"] == METHOD.version and r["rules_version"], path.name
+    pictures = {r["section_id"]: r["image_sha256"].split(";") for r in read(folder(road) / "sections.csv") if r["image_sha256"]}
+    first = read(folder(road) / "segments_200m.csv")[0]
+    listed = "\n".join(p for s in first["section_ids"].split(";") for p in pictures[s])
+    assert first["image_list_sha256"] == hashlib.sha256(listed.encode()).hexdigest()
+    assert all(len(r["image_list_sha256"]) == 64 for r in read(folder(road) / "hdm4_sections.csv"))
 
 
 def test_the_export_names_its_sources_and_is_repeatable(road, capsys):
