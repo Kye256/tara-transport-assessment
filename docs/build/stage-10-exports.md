@@ -50,7 +50,8 @@ own question set and its own check, as a separate stage.
 
 - `section_table(manifest, method, name) -> list[dict]`: one row for **every** section of the road, in
   order, with `section_id`, `section_index`, `start_m`, `end_m`, `length_m`, `state`, `confidence`,
-  `surface_type`, `distresses` and `image_sha256`. `state` is `queued` when anything waits,
+  `surface_type`, `distresses`, `image_sha256` and `sources` (`models`, `prompt_versions`,
+  `method_version`, `rules_version`, so that every exported row can carry them: standing rule 6). `state` is `queued` when anything waits,
   `not_rated` when the consensus has no record, else `rated`. Every asked distress is in every row
   with `status` (`present`, `absent`, `queued`, `not_assessable` or `not_rated`), `degree`, `extent`,
   `affected_length_m`, `assessed_length_m`, `count`, `confidence` and `reason`.
@@ -63,7 +64,9 @@ own question set and its own check, as a separate stage.
   affected length, the higher on a tie), `max_degree`, `worst_section_id` (highest degree, then
   greatest affected length, then first), `count_per_km` of assessed road, `confidence_lengths_m`
   (`high`, `medium`, `person`), and `judged_m`, `queued_m`, `not_assessable_m`, `not_rated_m`, which
-  add up to the segment's length. Also the partial `vci`, `is_index` (`not_derived`) and ids. Use the
+  add up to the segment's length. Also the partial `vci`, `is_index` (`not_derived`) and ids. The
+  segment also carries `sources` and `image_list_sha256`, one hash over its sections' picture hashes in
+  order, one per line (the hashes themselves are in `sections.csv`). Use the
   stage 5 arithmetic (`rating.extent_code`, `rating.vci`, `rating.is_from_segment`).
 
 ### 2. `condition/hdm4.py`
@@ -84,6 +87,7 @@ own question set and its own check, as a separate stage.
 | `mean_rut_depth_mm`, `texture_depth_mm`, `skid_resistance`, `structural_number` | mm, mm, SFC50, none | never |
 | `all_structural_cracking_pct`, `wide_structural_cracking_pct`, `ravelled_area_pct` | % of carriageway area | never: metres of road are known, not areas |
 | `edge_break_m2_per_km`, `transverse_thermal_cracks_per_km` | m²/km, number/km | never |
+| `models`, `prompt_versions`, `method_version`, `rules_version`, `image_list_sha256` | text | yes: where the row comes from, not HDM-4 inputs |
 
 - `rows(manifest, merged, formula=None) -> list[dict]` with `None` for empty; the IRI band comes from
   `rating.iri_band`. `check(rows)` raises `Hdm4Error` when the fields differ, a band has no
