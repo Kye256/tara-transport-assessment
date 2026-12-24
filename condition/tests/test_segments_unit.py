@@ -50,3 +50,11 @@ def test_sections_of_different_origin_are_not_merged():
 
 def test_chainages_round_to_the_metre():
     assert [report._chainage(m) for m in (0, 999.6, 1240.0, 30738.2)] == ["0+000", "1+000", "1+240", "30+738"]
+
+
+def test_a_short_last_panel_keeps_its_chainages_apart():
+    names = {i["id"]: i["name"] for i in METHOD.asked}
+    road = [{**row(0), "section_index": i, "start_m": i * 100.0, "end_m": i * 100.0 + 100} for i in range(108)]
+    chart = report._strip(road, names)
+    assert ">10+000<" in chart and ">10+500<" not in chart
+    assert ">0+500<" in report._strip(road[:8], names)          # a short road has room for them

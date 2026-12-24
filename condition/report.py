@@ -214,7 +214,7 @@ def _strip_panel(rows: list[dict[str, Any]], shown: list[str], names: dict[str, 
     row(0, "Worst of all", [(segments.condition_class(r), "") for r in rows])
     for n, did in enumerate(shown, 1):
         row(n, names[did], [(_cell_class(r["distresses"][did]), str(r["distresses"][did]["degree"] or "")) for r in rows])
-    step = 1000 if len(rows) > 20 else 500
+    step = 500 if 500 * unit >= 60 else 1000  # a label needs about 40 units
     for r in rows:
         if r["start_m"] % step == 0:
             cells.append(f'<text class="soft" x="{x(r["start_m"]):.1f}" y="13">{_chainage(r["start_m"])}</text>')
