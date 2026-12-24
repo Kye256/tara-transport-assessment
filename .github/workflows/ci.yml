@@ -13,3 +13,4 @@ jobs:
           python-version: "3.12"  # requirements.txt pins (rasterio 1.5.0) need 3.12 or later
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: python tools/verify.py --stage 13
+      - run: python -m pytest -q --import-mode=importlib engine/tests
