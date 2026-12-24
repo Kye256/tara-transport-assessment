@@ -54,7 +54,9 @@ def run_cba(
         road_length_km: Road length in km
         construction_cost_total: Total financial construction cost (USD)
         construction_years: Number of construction years
-        construction_phasing: Dict {year_number: share}, e.g. {1: 0.4, 2: 0.3, 3: 0.3}
+        construction_phasing: Dict {year_number: share}, e.g. {1: 0.4, 2: 0.3, 3: 0.3}.
+            Must give a share for each construction year and add up to 1.
+            If None, construction_phasing_for(construction_years) is used.
         discount_rate: Economic discount rate (default: EOCK = 12%)
         analysis_period: Years of operation
         base_year: Calendar base year
@@ -71,6 +73,10 @@ def run_cba(
     Returns:
         Dict with NPV, EIRR, BCR, FYRR, year-by-year cashflows, summary.
     """
+    if construction_phasing is None:
+        construction_phasing = construction_phasing_for(construction_years)
+    _check_phasing(construction_phasing, construction_years)
+
     # Generate traffic forecast if not provided
     if traffic_forecast is None:
         if base_adt is None:
@@ -86,8 +92,6 @@ def run_cba(
         )
 
     # Apply defaults
-    if construction_phasing is None:
-        construction_phasing = DEFAULT_CONSTRUCTION_PHASING
     voc_wo = voc_without or VOC_RATES["without_project"]
     voc_w = voc_with or VOC_RATES["with_project"]
     vot_wo = vot_without or VOT_RATES["without_project"]
@@ -114,7 +118,7 @@ def run_cba(
         construction_cost_year = 0.0
         if is_construction:
             phase_year = year_idx + 1  # 1-indexed
-            phase_share = construction_phasing.get(phase_year, 0.0)
+            phase_share = construction_phasing[phase_year]
             construction_cost_year = econ_construction_cost * phase_share
 
         # Maintenance costs
@@ -247,6 +251,37 @@ def run_cba(
             "recommendation": _get_recommendation(npv, eirr, bcr, discount_rate),
         },
     }
+
+
+def construction_phasing_for(construction_years: int) -> dict[int, float]:
+    """
+    Default share of the construction cost spent in each construction year.
+
+    The configured profile is used for the period it was written for. Any other
+    period spreads the cost evenly, as the delay tests in engine.sensitivity do.
+
+    Args:
+        construction_years: Number of construction years (1 or more)
+
+    Returns:
+        Dict {year_number: share} covering every year and adding up to 1
+    """
+    if construction_years < 1:
+        raise ValueError(f"construction_years must be 1 or more, got {construction_years}")
+    if construction_years == len(DEFAULT_CONSTRUCTION_PHASING):
+        return dict(DEFAULT_CONSTRUCTION_PHASING)
+    return {year: 1.0 / construction_years for year in range(1, construction_years + 1)}
+
+
+def _check_phasing(phasing: dict[int, float], construction_years: int) -> None:
+    """Raise ValueError unless the phasing spends the whole cost over exactly the construction years."""
+    if set(phasing) != set(range(1, construction_years + 1)):
+        raise ValueError(
+            f"construction_phasing gives shares for years {sorted(phasing)}, "
+            f"but construction takes {construction_years} year(s)"
+        )
+    if min(phasing.values()) < 0 or abs(sum(phasing.values()) - 1.0) > 1e-6:
+        raise ValueError(f"construction_phasing shares must be 0 or more and add up to 1, got {phasing}")
 
 
 def financial_to_economic(
