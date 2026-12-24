@@ -256,9 +256,9 @@ def _apply_change(
             inputs["growth_rate"] = base_growth * (1 + change)
 
     elif variable_name == "voc_savings":
-        # Adjust the gap between with/without VOC rates
-        voc_wo = copy.deepcopy(VOC_RATES["without_project"])
-        voc_w = copy.deepcopy(VOC_RATES["with_project"])
+        # Adjust the gap between the with/without rates of the base case, which the app sets from surveyed condition
+        voc_wo = dict(inputs.get("voc_without") or VOC_RATES["without_project"])
+        voc_w = dict(inputs.get("voc_with") or VOC_RATES["with_project"])
         for vc in voc_wo:
             saving = voc_wo[vc] - voc_w[vc]
             new_saving = saving * (1 + change)
@@ -267,7 +267,9 @@ def _apply_change(
         inputs["voc_without"] = voc_wo
 
     elif variable_name == "construction_delay":
-        extra_years = int(change) if not is_absolute else int(change)
+        extra_years = int(change)
+        if extra_years == 0:
+            return inputs  # No delay: keep the base case's spending profile
         base_cy = inputs.get("construction_years", 3)
         inputs["construction_years"] = base_cy + extra_years
         cy = inputs["construction_years"]
