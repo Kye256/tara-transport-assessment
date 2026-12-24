@@ -30,6 +30,16 @@ def _repo(tmp_path: Path, names: list[str]) -> Path:
     ".env.local", "data/surveys/notes.txt", "route.kml",
     "data/uganda_roads_unra.geojson", "data/uganda_schools.geojson",
     "data/subcounty_population.json", "data/GoU_Data/ShapeFiles/x.shp",
+    # Engine outputs copied out of out/: the first five carry real coordinates.
+    "centreline.json", "work/sections.geojson", "frames.csv", "section_frames.csv", "track.csv",
+    "reference.json", "pass_agreement.csv", "coverage.json", "ratings.jsonl", "run.json",
+    "checksums.sha256", "sheets/sections/0_100.html",
+    # Survey files under another name, and other formats.
+    "kakiri.yaml", "condition/kakiri.yml", "docs/0_100.html", "docs/Centreline.JSON", "data/new_road.geojson",
+    "data/videos/new_survey/cache/pipeline_1.json", "points.xlsx", "track.gpkg", "survey.zip",
+    "clip.webm", "clip.m4v", "frames/0001.png", "frame.webp", "frame.heic",
+    # Keys.
+    "key.pem", "service-account.json", "id.key", "cert.p12",
 ])
 def test_survey_material_is_refused(tmp_path: Path, name: str) -> None:
     found = tracked_files.violations(_repo(tmp_path, [name]))
@@ -38,7 +48,8 @@ def test_survey_material_is_refused(tmp_path: Path, name: str) -> None:
 
 def test_ordinary_files_pass(tmp_path: Path) -> None:
     names = ["app.py", "condition/survey.example.yaml", "docs/screenshots/CBA.png",
-             "data/uganda_main_roads.geojson", "data/videos/demo/cache/pipeline_1.json",
+             "data/uganda_main_roads.geojson", "condition/method/recap_flexible.yaml",
+             "condition/consensus_rules.yaml", ".claude/settings.json", ".github/workflows/ci.yml",
              "docs/build/built.txt", "output/report.py"]
     assert tracked_files.violations(_repo(tmp_path, names)) == []
 

@@ -1,7 +1,9 @@
 """Fail when survey material is tracked in this repository.
 
 The repository is public. Footage, GPS tracks, frames and the files that
-describe a real survey must never be committed. ``.gitignore`` stops an
+describe a real survey must never be committed. Data, picture and page files are
+refused unless they are approved in ``APPROVED``, so a new kind of survey output
+is stopped without anyone having to list it first. ``.gitignore`` stops an
 accidental ``git add``; this check stops a forced one, and runs on every push
 and pull request.
 
@@ -23,8 +25,35 @@ FORBIDDEN_EXTENSIONS: dict[str, str] = {
     ".mp4": "video", ".mov": "video", ".avi": "video", ".mkv": "video", ".mts": "video",
     ".gpx": "GPS track", ".kml": "GPS track", ".kmz": "GPS track", ".fit": "GPS track",
     ".nmea": "GPS track", ".tcx": "GPS track",
-    ".jpg": "image frame", ".jpeg": "image frame",
+    ".webm": "video", ".m4v": "video", ".3gp": "video",
+    ".jpg": "image frame", ".jpeg": "image frame", ".heic": "image frame",
+    ".pem": "key file", ".key": "key file", ".p12": "key file", ".pfx": "key file",
 }
+# Files that can hold coordinates, ratings, frames or keys: refused unless approved below.
+DATA_EXTENSIONS: tuple[str, ...] = (
+    ".json", ".jsonl", ".geojson", ".csv", ".tsv", ".yaml", ".yml", ".xlsx", ".xls", ".parquet",
+    ".gpkg", ".shp", ".dbf", ".sqlite", ".db", ".zip", ".gz", ".sha256", ".html",
+    ".png", ".webp", ".tif", ".tiff", ".bmp",
+)
+# Lower-case paths. ``*`` stays inside one folder. Before adding a line, check that the file holds no survey
+# coordinates, footage, ratings or keys: this repository is public.
+APPROVED: tuple[str, ...] = (
+    ".claude/settings.json",
+    ".github/workflows/*.yml",
+    "condition/consensus_rules.yaml",
+    "condition/method/*.yaml",
+    "condition/survey.example.yaml",
+    "data/uganda_main_roads.geojson",
+    "data/uganda_main_roads_enriched.geojson",
+    # February demo caches. They hold GPS points and are already public; removing them is the owner's decision.
+    "data/videos/kasangati_matugga/cache/pipeline_08d3a2b76153.json",
+    "data/videos/kasangati_matugga/cache/pipeline_9a2fc1269f29.json",
+    "data/videos/matugga_kiteezi/cache/pipeline_e92d8a5ab54a.json",
+    "docs/tara-demo-slides.html",
+    "docs/submission/tara-demo-slides.html",
+    "docs/submission/tara-demo-slides2.html",
+    "docs/screenshots/*.png",
+)
 FORBIDDEN_NAMES: dict[str, str] = {
     "ingest.json": "survey inventory",
     "sync.json": "clock sync result",
@@ -68,6 +97,15 @@ def tracked_files(root: Path) -> list[str]:
     return [p for p in done.stdout.decode("utf-8", errors="surrogateescape").split("\0") if p]
 
 
+def _approved(low: str) -> bool:
+    """Whether a lower-cased path matches an approved one, folder by folder."""
+    parts = low.split("/")
+    return any(
+        len(parts) == len(want) and all(fnmatch.fnmatchcase(p, w) for p, w in zip(parts, want))
+        for want in (a.split("/") for a in APPROVED)
+    )
+
+
 def reason_for(path: str) -> str | None:
     """Why ``path`` may not be tracked, judged by its name alone, or None if it may."""
     low = path.lower()
@@ -85,6 +123,8 @@ def reason_for(path: str) -> str | None:
     for ext, why in FORBIDDEN_EXTENSIONS.items():
         if name.endswith(ext):
             return why
+    if name.endswith(DATA_EXTENSIONS) and not _approved(low):
+        return "data, picture or page file that is not approved (see APPROVED in tools/tracked_files.py)"
     return None
 
 
