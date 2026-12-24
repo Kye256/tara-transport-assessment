@@ -1,0 +1,35 @@
+# How several ratings of one section become one record (stage 9).
+#
+# None of this comes from a manual. TMH9 and ReCAP describe one trained rater, not several machine
+# ratings of the same pictures. These are the rules of the approved build plan, written as settings so
+# a change is visible: it goes in through a spec/ pull request with a new version, and every consensus
+# row records the version and the SHA-256 of this file. They are not tuned. Under standing rule 4 they
+# may be tuned on calibration data only.
+
+id: consensus
+version: "0.1"
+
+# Fewer usable ratings than this give no value. One rating alone has nothing to agree with.
+min_ratings: 2
+
+# Ratings are compared in steps: the spread of degree (absent counts as 0) or, among the ratings that
+# found the distress, the spread of extent, whichever is larger. No step is high confidence; up to this
+# many is medium and takes the more severe rating; more is a disagreement.
+medium_max_steps: 1
+
+# What each finding does. Every reason stands in exactly one list.
+#   withhold_section:  every distress of the section waits for a person.
+#   withhold_distress: that distress waits for a person; the others keep their values.
+#   note:              recorded, nothing waits.
+reasons:
+  withhold_section:
+    - failed_rating     # a run was asked for this pass and section and returned no usable answer
+    - missing_rating    # the pass has usable frames here but one of the runs never rated it
+    - thin_section      # a pass has too few usable frames here (stage 4)
+    - off_line          # a pass's GPS sits off the reference line here (stage 3)
+  withhold_distress:
+    - too_few_ratings   # fewer than min_ratings could judge it
+    - disagreement      # more than medium_max_steps apart
+    - not_assessable    # at least one rating could not judge it
+  note:
+    - pass_not_covered  # a pass has no usable frame here at all, so it could not vote
