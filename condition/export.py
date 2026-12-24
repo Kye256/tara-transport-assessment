@@ -36,14 +36,7 @@ SEGMENT_KEYS = ("status", "degree", "max_degree", "extent", "affected_length_m",
 
 # --- rows ------------------------------------------------------------------------------------
 
-def _sources(summary: dict[str, Any]) -> dict[str, str]:
-    """What made these numbers, short enough to stand on every row."""
-    return {"models": ";".join(sorted({r["model"] for r in summary["runs"]})),
-            "prompt_versions": ";".join(sorted({r["prompt_version"] for r in summary["runs"]})),
-            "method_version": summary["method_version"], "rules_version": summary["rules_version"]}
-
-
-def _section_rows(method: Method, table: list[dict[str, Any]], sources: dict[str, str]) -> list[dict[str, Any]]:
+def _section_rows(method: Method, table: list[dict[str, Any]]) -> list[dict[str, Any]]:
     out = []
     for r in table:
         waiting = [did for did, d in r["distresses"].items() if d["status"] == segments.QUEUED]
@@ -58,23 +51,21 @@ def _section_rows(method: Method, table: list[dict[str, Any]], sources: dict[str
             d = r["distresses"][did]
             row[f"{did}_status"] = d["status"]
             row.update({f"{did}_{SHORT.get(key, key)}": d[key] for key in SECTION_KEYS})
-        out.append({**row, **sources, "image_sha256": ";".join(r["image_sha256"])})
+        out.append({**row, **r["sources"], "image_sha256": ";".join(r["image_sha256"])})
     return out
 
 
-def _segment_rows(merged: list[dict[str, Any]], table: list[dict[str, Any]], sources: dict[str, str]) -> list[dict[str, Any]]:
+def _segment_rows(merged: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """One row per segment and distress. The pictures are named by one hash over the list in ``sections.csv``."""
-    pictures = {r["section_id"]: r["image_sha256"] for r in table}
     out = []
     for n, s in enumerate(merged, 1):
-        hashes = "\n".join(h for sid in s["section_ids"] for h in pictures[sid])
         for did, d in s["distresses"].items():
             out.append({"segment_id": n, "start_m": s["start_m"], "end_m": s["end_m"], "length_m": s["length_m"],
                         "distress": did, **{key: d[key] for key in SEGMENT_KEYS},
                         **{f"confidence_{c}_m": d["confidence_lengths_m"][c] for c in segments.CONFIDENCES},
                         "vci": s["vci"]["value"], "vci_label": s["vci"]["label"], "vci_items": len(s["vci"]["included"]),
-                        "is_index": s["is_index"]["status"], "section_ids": ";".join(s["section_ids"]), **sources,
-                        "image_list_sha256": hashlib.sha256(hashes.encode()).hexdigest()})
+                        "is_index": s["is_index"]["status"], "section_ids": ";".join(s["section_ids"]), **s["sources"],
+                        "image_list_sha256": s["image_list_sha256"]})
     return out
 
 
@@ -136,14 +127,13 @@ def build(manifest: Manifest, method: Method, name: str, lengths: Iterable[float
     table = segments.section_table(manifest, method, name)
     if not table:
         raise segments.SegmentError("sections.geojson has no sections")
-    sources = _sources(summary)
     grouped = {f"{length:g}m": segments.fixed(table, length) for length in lengths}
     grouped[HOMOGENEOUS] = segments.homogeneous(table, HOMOGENEOUS_MIN_LENGTH_M)
     merged = {key: [segments.merge(method, g) for g in groups] for key, groups in grouped.items()}
 
     hdm4_rows = hdm4.rows(manifest, merged[HOMOGENEOUS])
     hdm4.check(hdm4_rows)
-    section_rows = _section_rows(method, table, sources)
+    section_rows = _section_rows(method, table)
     features = json.loads((manifest.out_dir / "sections.geojson").read_text(encoding="utf-8"))["features"]
     lines = {f["properties"]["section_id"]: f["geometry"] for f in features}
     unknown = not_surveyed(method)
@@ -157,7 +147,7 @@ def build(manifest: Manifest, method: Method, name: str, lengths: Iterable[float
         "sections.csv": _csv(section_rows),
         "sections.geojson": _json({"type": "FeatureCollection", "features": [
             {"type": "Feature", "geometry": lines[r["section_id"]], "properties": r} for r in section_rows]}),
-        **{f"segments_{key}.csv": _csv(_segment_rows(value, table, sources)) for key, value in merged.items()},
+        **{f"segments_{key}.csv": _csv(_segment_rows(value)) for key, value in merged.items()},
         "hdm4_sections.csv": _csv(hdm4_rows), "hdm4_fields.csv": _csv(hdm4.field_list(hdm4_rows)),
         "not_surveyed.csv": _csv(unknown),
         "report.html": report.render(manifest, method, summary, record, table, merged[HOMOGENEOUS], lines, unknown),

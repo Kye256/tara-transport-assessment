@@ -15,7 +15,7 @@ def row(index: int, **given: dict) -> dict:
     absent = {"status": "absent", "degree": 0, "extent": None, "affected_length_m": 0.0, "assessed_length_m": 100.0,
               "count": 0, "confidence": "high", "reason": None}
     return {"section_id": f"0+{index}00", "section_index": index, "start_m": index * 100.0, "end_m": index * 100.0 + 100,
-            "length_m": 100.0, "state": "rated", "image_sha256": [],
+            "length_m": 100.0, "state": "rated", "image_sha256": [], "sources": {},
             "distresses": {i["id"]: {**absent, **given.get(i["id"], {})} for i in METHOD.asked}}
 
 
@@ -41,6 +41,11 @@ def test_sections_out_of_order_or_repeated_are_refused():
     for bad in ([row(1), row(0)], [row(0), row(0)], []):
         with pytest.raises(segments.SegmentError):
             segments.merge(METHOD, bad)
+
+
+def test_sections_of_different_origin_are_not_merged():
+    with pytest.raises(segments.SegmentError, match="different"):
+        segments.merge(METHOD, [row(0), {**row(1), "sources": {"models": "other"}}])
 
 
 def test_chainages_round_to_the_metre():

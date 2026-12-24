@@ -47,7 +47,9 @@ NEVER = {
     "edge_break_m2_per_km": ("m2/km", "HDM-4 asks for the area of edge lost; the survey records metres of road affected, not areas"),
     "transverse_thermal_cracks_per_km": ("number/km", "raters are not asked to count transverse cracks or to tell thermal ones apart"),
 }
-_ABOUT = {**_ALWAYS, **_ESTIMATED, **NEVER}
+_ORIGIN = {name: ("text", "where the row comes from; not an HDM-4 input")
+           for name in ("models", "prompt_versions", "method_version", "rules_version", "image_list_sha256")}
+_ABOUT = {**_ALWAYS, **_ESTIMATED, **NEVER, **_ORIGIN}
 FIELDS = tuple(_ABOUT)
 
 
@@ -88,7 +90,8 @@ def rows(manifest: Manifest, merged: list[dict[str, Any]], formula: dict[str, An
             ravelling_affected_length_pct=_share_pct(ds["aggregate_loss"]),
             edge_break_affected_length_pct=_share_pct(ds["edge_break"]),
             iri_visual_estimate_low_m_km=low, iri_visual_estimate_high_m_km=band["iri_visual_estimate_high_m_km"],
-            iri_visual_estimate_source=band["source"] if low is not None else None)
+            iri_visual_estimate_source=band["source"] if low is not None else None,
+            **segment["sources"], image_list_sha256=segment["image_list_sha256"])
         out.append(row)
     return out
 
@@ -102,8 +105,8 @@ def check(table: list[dict[str, Any]]) -> None:
         for name in NEVER:
             if row[name] is not None:
                 raise Hdm4Error(f"row {i}: {name} holds {row[name]!r}, which a visual survey cannot supply")
-        for name, (_, empty) in _ALWAYS.items():
-            if empty is None and row[name] in (None, ""):
+        for name in [n for n, (_, empty) in _ALWAYS.items() if empty is None] + list(_ORIGIN):
+            if row[name] in (None, ""):
                 raise Hdm4Error(f"row {i}: {name} is empty")
         band = [row["iri_visual_estimate_low_m_km"], row["iri_visual_estimate_high_m_km"]]
         if any(v is not None for v in band) and (None in band or row["iri_visual_estimate_source"] != ESTIMATE):

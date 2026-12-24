@@ -7,6 +7,7 @@ that nobody can read "not known" as "nothing found". What stage 9 decided is onl
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from collections.abc import Iterable
@@ -38,7 +39,15 @@ class SegmentError(ValueError):
 
 # --- the 100 m table -------------------------------------------------------------------------
 
-def _row(method: Method, section: dict[str, Any], record: dict[str, Any] | None, surface_type: str) -> dict[str, Any]:
+def _sources(summary: dict[str, Any]) -> dict[str, str]:
+    """What made the values, short enough to stand on every exported row."""
+    return {"models": ";".join(sorted({r["model"] for r in summary["runs"]})),
+            "prompt_versions": ";".join(sorted({r["prompt_version"] for r in summary["runs"]})),
+            "method_version": summary["method_version"], "rules_version": summary["rules_version"]}
+
+
+def _row(method: Method, section: dict[str, Any], record: dict[str, Any] | None, surface_type: str,
+         sources: dict[str, str]) -> dict[str, Any]:
     if record is None:
         blank = {**dict.fromkeys(VALUE_KEYS), "status": NOT_RATED}
         distresses = {item["id"]: dict(blank) for item in method.asked}
@@ -49,7 +58,8 @@ def _row(method: Method, section: dict[str, Any], record: dict[str, Any] | None,
     return {"section_id": section["section_id"], "section_index": section["section_index"],
             "start_m": float(section["start_m"]), "end_m": float(section["end_m"]), "length_m": float(section["length_m"]),
             "state": state, "confidence": record["confidence"] if record else None, "surface_type": surface_type,
-            "distresses": distresses, "image_sha256": record["image_sha256"] if record else []}
+            "distresses": distresses, "image_sha256": record["image_sha256"] if record else [],
+            "sources": sources}
 
 
 def section_table(manifest: Manifest, method: Method, name: str) -> list[dict[str, Any]]:
@@ -75,7 +85,8 @@ def section_table(manifest: Manifest, method: Method, name: str) -> list[dict[st
     unknown = sorted(set(by_id) - {s["section_id"] for s in sections})
     if unknown:
         raise SegmentError(f"{name} has sections that sections.geojson does not have: {', '.join(unknown)}")
-    return [_row(method, s, by_id.get(s["section_id"]), manifest.surface_type) for s in sections]
+    sources = _sources(summary)
+    return [_row(method, s, by_id.get(s["section_id"]), manifest.surface_type, sources) for s in sections]
 
 
 # --- grouping --------------------------------------------------------------------------------
@@ -199,9 +210,13 @@ def merge(method: Method, rows: list[dict[str, Any]]) -> dict[str, Any]:
     for a, b in zip(rows, rows[1:]):
         if b["start_m"] < a["end_m"] - _ROUNDING_M:
             raise SegmentError(f"sections {a['section_id']} and {b['section_id']} are out of order or repeated")
+    if any(r["sources"] != rows[0]["sources"] for r in rows):
+        raise SegmentError("sections come from different models, prompts, method or rules; merge one consensus at a time")
     ids = [r["section_id"] for r in rows]
+    pictures = "\n".join(h for r in rows for h in r["image_sha256"])
     distresses = {item["id"]: _merge_distress(method, item["id"], bool(item.get("count")), rows) for item in method.asked}
     return {"start_m": rows[0]["start_m"], "end_m": rows[-1]["end_m"], "length_m": _length(rows), "section_ids": ids,
+            "sources": rows[0]["sources"], "image_list_sha256": hashlib.sha256(pictures.encode()).hexdigest(),
             "state_lengths_m": {s: _length(r for r in rows if r["state"] == s) for s in (RATED, QUEUED, NOT_RATED)},
             "distresses": distresses, "vci": rating.vci(method, distresses),
             "is_index": rating.is_from_segment(method, {"section_ids": ids})}
