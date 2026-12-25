@@ -1,6 +1,8 @@
 """Several ratings of one section as one record with a stated confidence, and a queue for a person.
 
-The rules are in ``consensus_rules.yaml``. Where ratings agree the shared rating is kept; one step apart
+The rules are in ``consensus_rules.yaml``. Ratings are compared within one pass (one drive along the road),
+because drives in opposite directions look at opposite lanes; each pass keeps its own value and the
+section takes the worse one. Where ratings agree the shared rating is kept; one step apart
 gives the more severe one at medium confidence; anything further, or anything missing, waits for a
 person and has no value until then. Rating files are only read. A person's decisions go to their own
 file and are applied on top. Agreement says that ratings repeat, never that they are right.
@@ -35,11 +37,15 @@ QUEUED = "queued"
 PERSON = "person"
 LEVELS = ("high", "medium", PERSON, QUEUED)
 NAME = re.compile(r"[a-zA-Z0-9_-]{1,64}")
+PASSES_NOTE = ("Drives in opposite directions look at opposite lanes, so they can differ and both be right; "
+               "each keeps its own value.")
 NOTE = "Agreement shows that ratings repeat. It does not show that any rating is right."
 VALUE_KEYS = ("degree", "extent", "affected_length_m", "assessed_length_m", "count")
 CSV_FIELDS = ["section_id", "start_m", "end_m", "distress", "status", *VALUE_KEYS, "confidence", "reasons",
               "differs_by", "taken_from_run", "taken_from_pass", "ratings", "decided_by", "decided_at"]
-QUEUE_FIELDS = ["section_id", "start_m", "end_m", "distress", "reasons", "differs_by"]
+QUEUE_FIELDS = ["section_id", "start_m", "end_m", "distress", "passes", "reasons", "differs_by"]
+PASS_FIELDS = ["section_id", "start_m", "end_m", "pass_id", "distress", "status", *VALUE_KEYS, "confidence", "reasons",
+               "differs_by", "taken_from_run", "ratings", "decided_by", "decided_at"]
 
 
 class ConsensusError(ValueError):
@@ -133,7 +139,7 @@ def _severity(r: dict[str, Any]) -> tuple:
 
 
 def combine(rules: Rules, ratings: list[dict[str, Any]]) -> dict[str, Any]:
-    """One distress in one section from the ratings of it.
+    """One distress in one section from the ratings of it, which ``build`` gives one pass at a time.
 
     A rating is a stage 5 distress row with ``run_id``, ``pass_id``, ``model`` and
     ``assessed_length_m``. With no step between them the confidence is high, up to
@@ -296,28 +302,63 @@ def _apply_decision(method: Method, distress: dict[str, Any], decision: dict[str
                     decision={key: decision[key] for key in ("by", "time_utc", "note")})
 
 
+def _latest(decisions: list[dict[str, Any]], pass_id: str, waited: bool) -> dict[str, Any] | None:
+    """The last decision for a pass. One that names no pass is only for passes without an agreed value."""
+    for d in reversed(decisions):
+        named = d.get("pass_id")
+        if named == pass_id or (named is None and waited):
+            return d
+    return None
+
+
+def _across(passes: dict[str, dict[str, Any]], ratings: list[dict[str, Any]]) -> dict[str, Any]:
+    """The section's word on a distress from what each pass says: the worse pass, whole, or nothing while one waits."""
+    reasons = list(dict.fromkeys(r for p in passes.values() for r in p["reasons"]))
+    judged = [passes[key] for key in sorted(passes) if passes[key]["status"] in ("present", "absent")]
+    out = {"status": QUEUED, **dict.fromkeys(VALUE_KEYS), "at_m": [], "reason": None, "confidence": None, "reasons": reasons,
+           "taken_from": None, "differs_by": _differs_by(ratings), "ratings": ratings,
+           "passes_differ": len({_outcome(p) for p in judged}) > 1, "passes": passes}
+    if any(p["status"] == QUEUED for p in passes.values()):
+        return out
+    worst = max(judged, key=_severity) if judged else next(iter(passes.values()))
+    out.update({key: worst[key] for key in ("status", *VALUE_KEYS, "at_m", "reason", "taken_from")},
+               confidence=_level(passes.values()))
+    if "decision" in worst:
+        out["decision"] = worst["decision"]
+    return out
+
+
 def _level(distresses: Iterable[dict[str, Any]]) -> str:
-    """A section's confidence: anything queued, else anything a person decided, else the lowest."""
+    """The confidence of several values together: anything queued, else anything a person decided, else the lowest."""
     levels = {QUEUED if d["status"] == QUEUED else d["confidence"] for d in distresses}
     return next(level for level in (QUEUED, PERSON, "medium", "high") if level in levels)
 
 
 def _section_record(method: Method, rules: Rules, section: dict[str, Any], rows: dict[tuple[str, str], dict[str, Any]],
                     run_ids: list[str], pass_ids: list[str], survey: _Survey,
-                    decisions: dict[str, dict[str, Any]]) -> dict[str, Any]:
+                    decisions: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
     """The consensus record of one section, before provenance shared by all sections."""
     reasons = _section_reasons(section["section_id"], rows, run_ids, pass_ids, survey)
-    withheld = any(r["reason"] in rules.withhold_section for r in reasons)
+    withheld = {r["pass_id"] for r in reasons if r["reason"] in rules.withhold_section}
+    uncovered = {r["pass_id"] for r in reasons if r["reason"] == "pass_not_covered"}
     rated = [rows[key] for key in sorted(rows) if rows[key]["status"] == "rated"]
     distresses = {}
     for item in method.asked:
         did = item["id"]
-        d = combine(rules, [_as_rating(r, did, float(section["length_m"]), method) for r in rated])
-        if withheld:
-            d.update(status=QUEUED, **dict.fromkeys(VALUE_KEYS), at_m=[], confidence=None, taken_from=None)
-        if did in decisions:
-            _apply_decision(method, d, decisions[did])
-        distresses[did] = d
+        ratings = [_as_rating(r, did, float(section["length_m"]), method) for r in rated]
+        passes = {}
+        for pass_id in pass_ids:
+            if pass_id in uncovered:
+                continue
+            d = combine(rules, [r for r in ratings if r["pass_id"] == pass_id])
+            if pass_id in withheld:
+                d.update(status=QUEUED, **dict.fromkeys(VALUE_KEYS), at_m=[], confidence=None, taken_from=None)
+            d["waited"] = d["status"] == QUEUED  # stays true once a person has decided
+            decision = _latest(decisions.get(did, []), pass_id, d["waited"])
+            if decision:
+                _apply_decision(method, d, decision)
+            passes[pass_id] = d
+        distresses[did] = _across(passes, ratings)
     pictures = {r["pass_id"]: r["image_sha256"] for r in rows.values()}
     return {"section_id": section["section_id"], "section_index": section["section_index"],
             "start_m": float(section["start_m"]), "end_m": float(section["end_m"]), "length_m": float(section["length_m"]),
@@ -326,7 +367,8 @@ def _section_record(method: Method, rules: Rules, section: dict[str, Any], rows:
             "section_reasons": reasons, "distresses": distresses,
             "comments": [{"run_id": r["run_id"], "pass_id": r["pass_id"], "comment": r["comment"]}
                          for r in rated if r.get("comment")],
-            "image_sha256": [h for pass_id in sorted(pictures) for h in pictures[pass_id]]}
+            "image_sha256": [h for pass_id in sorted(pictures) for h in pictures[pass_id]],
+            "pass_image_sha256": {pass_id: pictures[pass_id] for pass_id in sorted(pictures)}}
 
 
 # --- the whole consensus ---------------------------------------------------------------------
@@ -353,6 +395,7 @@ def _summarise(records: list[dict[str, Any]], survey: _Survey, rules: Rules, hea
             "sections": {"on_road": len(survey.sections), "rated": len(records), "not_rated": len(not_rated),
                          **{level: levels[level] for level in LEVELS}},
             "found": {"judgements": sum(found.values()), **{level: found[level] for level in LEVELS}},
+            "passes_differ": sum(d["passes_differ"] for r in records for d in r["distresses"].values()),
             "queue_length": len(waiting),
             "queue_reasons": dict(sorted(Counter(reason for reasons in waiting for reason in reasons).items())),
             "not_rated": not_rated, "note": NOTE}
@@ -368,11 +411,29 @@ def _csv_rows(record: dict[str, Any], rules: Rules) -> list[dict[str, Any]]:
         source, decision = d["taken_from"] or {}, d.get("decision") or {}
         out.append({"section_id": record["section_id"], "start_m": record["start_m"], "end_m": record["end_m"],
                     "distress": did, "status": d["status"], **{key: _cell(d[key]) for key in VALUE_KEYS},
+                    "passes": ";".join(p for p, v in d["passes"].items() if v["status"] == QUEUED),
                     "confidence": _cell(d["confidence"]),
                     "reasons": ";".join(dict.fromkeys(_why(record, did, rules) + d["reasons"])),
                     "differs_by": ";".join(d["differs_by"]), "taken_from_run": source.get("run_id", ""),
                     "taken_from_pass": source.get("pass_id", ""), "ratings": len(d["ratings"]),
                     "decided_by": decision.get("by", ""), "decided_at": decision.get("time_utc", "")})
+    return out
+
+
+def _pass_rows(record: dict[str, Any], rules: Rules) -> list[dict[str, Any]]:
+    """What each pass says of each distress, one row each."""
+    out = []
+    for did, distress in record["distresses"].items():
+        for pass_id, d in distress["passes"].items():
+            decision = d.get("decision") or {}
+            of_pass = [r["reason"] for r in record["section_reasons"]
+                       if r["pass_id"] == pass_id and r["reason"] in rules.withhold_section]
+            out.append({"section_id": record["section_id"], "start_m": record["start_m"], "end_m": record["end_m"],
+                        "pass_id": pass_id, "distress": did, "status": d["status"],
+                        **{key: _cell(d[key]) for key in VALUE_KEYS}, "confidence": _cell(d["confidence"]),
+                        "reasons": ";".join(dict.fromkeys(of_pass + d["reasons"])), "differs_by": ";".join(d["differs_by"]),
+                        "taken_from_run": (d["taken_from"] or {}).get("run_id", ""), "ratings": len(d["ratings"]),
+                        "decided_by": decision.get("by", ""), "decided_at": decision.get("time_utc", "")})
     return out
 
 
@@ -383,12 +444,12 @@ def _write_csv(path: Path, fields: list[str], rows: list[dict[str, Any]]) -> Non
         w.writerows(rows)
 
 
-def _latest_decisions(rows: list[dict[str, Any]]) -> dict[str, dict[str, dict[str, Any]]]:
-    """The decision that counts for each section and distress: the last one made."""
-    latest: dict[str, dict[str, dict[str, Any]]] = {}
+def _by_place(rows: list[dict[str, Any]]) -> dict[str, dict[str, list[dict[str, Any]]]]:
+    """Decisions of each section and distress, in the order they were made."""
+    found: dict[str, dict[str, list[dict[str, Any]]]] = {}
     for d in rows:
-        latest.setdefault(d["section_id"], {})[d["distress"]] = d
-    return latest
+        found.setdefault(d["section_id"], {}).setdefault(d["distress"], []).append(d)
+    return found
 
 
 def _build(source: Path, target: Path, method: Method, rules: Rules, run_ids: list[str], pass_ids: list[str],
@@ -417,7 +478,7 @@ def _build(source: Path, target: Path, method: Method, rules: Rules, run_ids: li
         for r in rows:
             by_section.setdefault(r["section_id"], {})[(run_id, r["pass_id"])] = r
     decided = target / "decisions.jsonl"
-    decisions = _latest_decisions((_read_jsonl(decided) if decided.exists() else []) + (new_decisions or []))
+    decisions = _by_place((_read_jsonl(decided) if decided.exists() else []) + (new_decisions or []))
     records = [{**_section_record(method, rules, s, by_section[s["section_id"]], run_ids, pass_ids, survey,
                                   decisions.get(s["section_id"], {})), **provenance}
                for s in survey.sections if s["section_id"] in by_section]
@@ -429,7 +490,8 @@ def _build(source: Path, target: Path, method: Method, rules: Rules, run_ids: li
             f.write("".join(json.dumps(d) + "\n" for d in new_decisions))
     (target / "consensus.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
     rows_out = [row for r in records for row in _csv_rows(r, rules)]
-    _write_csv(target / "consensus.csv", CSV_FIELDS, rows_out)
+    _write_csv(target / "consensus.csv", CSV_FIELDS, [{key: row[key] for key in CSV_FIELDS} for row in rows_out])
+    _write_csv(target / "passes.csv", PASS_FIELDS, [row for r in records for row in _pass_rows(r, rules)])
     _write_csv(target / "queue.csv", QUEUE_FIELDS,
                [{key: row[key] for key in QUEUE_FIELDS} for row in rows_out if row["status"] == QUEUED])
     summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
@@ -440,7 +502,7 @@ def build(manifest: Manifest, method: Method, rules: Rules, run_ids: list[str], 
           out_dir: str | Path | None = None) -> dict[str, Any]:
     """Combine collected runs into ``consensus/<name>/`` (or ``out_dir``) and return the summary.
 
-    Writes ``consensus.jsonl``, ``consensus.csv``, ``queue.csv`` and ``summary.json``; the ratings
+    Writes ``consensus.jsonl``, ``consensus.csv``, ``passes.csv``, ``queue.csv`` and ``summary.json``; the ratings
     are only read. Decisions already recorded under this name are applied. Raises ConsensusError,
     writing nothing, when the runs cannot be combined (see the stage 9 brief).
     """
@@ -454,7 +516,10 @@ def load(out_dir: str | Path, name: str) -> tuple[dict[str, Any], list[dict[str,
     base = folder(out_dir, name)
     if not (base / "summary.json").exists():
         raise ConsensusError(f"there is no consensus {name} in {base.parent}; build it first")
-    return json.loads((base / "summary.json").read_text(encoding="utf-8")), _read_jsonl(base / "consensus.jsonl")
+    records = _read_jsonl(base / "consensus.jsonl")
+    if any("pass_image_sha256" not in r for r in records):
+        raise ConsensusError(f"{name} was made before each pass kept its own value; build it again under another name")
+    return json.loads((base / "summary.json").read_text(encoding="utf-8")), records
 
 
 # --- a person's decisions --------------------------------------------------------------------
@@ -471,11 +536,27 @@ def _whole(value: Any, what: str, allowed: str, least: int, most: int | None = N
     return value
 
 
-def check_decision(method: Method, record: dict[str, Any], distress: str, decision: dict[str, Any]) -> dict[str, Any]:
-    """A decision with every field in place, or ConsensusError saying what does not hold together."""
+def _decided_for(record: dict[str, Any], distress: str, pass_id: str | None) -> list[str]:
+    """The passes a decision is for. Raises ConsensusError for a pass that did not see the section."""
+    passes = record["distresses"][distress]["passes"]
+    if pass_id is not None:
+        if pass_id not in passes:
+            raise ConsensusError(f"{distress}: pass {pass_id} has no usable frames in {record['section_id']}; "
+                                 f"there is {', '.join(passes)}")
+        return [pass_id]
+    return [p for p, d in passes.items() if d["waited"]]
+
+
+def check_decision(method: Method, record: dict[str, Any], distress: str, decision: dict[str, Any],
+                   pass_id: str | None = None) -> dict[str, Any]:
+    """A decision with every field in place, or ConsensusError saying what does not hold together.
+
+    Without ``pass_id`` it is for every pass of the distress that has no agreed value.
+    """
     item = next((i for i in method.asked if i["id"] == distress), None)
     if item is None:
         raise ConsensusError(f"{distress} is not a distress that can be decided from dashcam pictures")
+    of_passes = _decided_for(record, distress, pass_id)
     known = {"status", "degree", "affected_length_m", "assessed_length_m", "count", "reason", "note"}
     extra = sorted(set(decision) - known)
     if extra:
@@ -496,7 +577,8 @@ def check_decision(method: Method, record: dict[str, Any], distress: str, decisi
     if decision.get("assessed_length_m") is not None:
         assessed = _number(decision["assessed_length_m"], f"{distress}: assessed_length_m")
     else:
-        assessed = max((r["assessed_length_m"] for d in record["distresses"].values() for r in d["ratings"]), default=0.0)
+        assessed = max((r["assessed_length_m"] for d in record["distresses"].values() for r in d["ratings"]
+                        if not of_passes or r["pass_id"] in of_passes), default=0.0)
         if not assessed:
             raise ConsensusError(f"{distress}: no rating says how much road was seen here; give assessed_length_m")
     if assessed > record["length_m"]:
@@ -518,11 +600,12 @@ def check_decision(method: Method, record: dict[str, Any], distress: str, decisi
 
 
 def record_decisions(out_dir: str | Path, method: Method, name: str, section_id: str,
-                     decisions: dict[str, dict[str, Any]], by: str, now: datetime | None = None) -> dict[str, Any]:
+                     decisions: dict[str | tuple[str, str | None], dict[str, Any]], by: str, now: datetime | None = None) -> dict[str, Any]:
     """Record a person's decisions on one section, all or none, and rebuild. Returns the new summary.
 
     They are appended to ``consensus/<name>/decisions.jsonl``; nothing there is ever rewritten and
-    no rating file is touched. The latest decision for a distress is the one that counts.
+    no rating file is touched. A key is a distress, or a distress and a pass; without a pass the decision is
+    for each pass that has no agreed value. The latest decision for a pass is the one that counts.
     """
     who = by.strip()
     if not who:
@@ -535,17 +618,22 @@ def record_decisions(out_dir: str | Path, method: Method, name: str, section_id:
     if rules.sha256 != summary["rules_sha256"] or method.sha256 != summary["method_sha256"]:
         raise ConsensusError(f"the rules or the method file changed since {name} was built; build it under another name")
     when = (now or datetime.now(timezone.utc)).isoformat(timespec="seconds")
-    checked = [{"time_utc": when, "by": who, "section_id": section_id, "distress": did,
-                **check_decision(method, record, did, given), "saw_model_output": True}
-               for did, given in decisions.items()]
+    checked = [{"time_utc": when, "by": who, "section_id": section_id, "distress": did, "pass_id": pass_id,
+                **check_decision(method, record, did, given, pass_id), "saw_model_output": True}
+               for (did, pass_id), given in ((key if isinstance(key, tuple) else (key, None), given)
+                                             for key, given in decisions.items())]
+    for d in checked:
+        if not _decided_for(record, d["distress"], d["pass_id"]):
+            raise ConsensusError(f"{d['distress']}: nothing waits in {section_id}; name the pass to replace an agreed value")
     return _build(Path(out_dir), folder(out_dir, name), method, rules, [r["run_id"] for r in summary["runs"]],
                   summary["passes"], name, checked)
 
 
 def record_decision(out_dir: str | Path, method: Method, name: str, section_id: str, distress: str,
-                    decision: dict[str, Any], by: str, now: datetime | None = None) -> dict[str, Any]:
+                    decision: dict[str, Any], by: str, now: datetime | None = None,
+                    pass_id: str | None = None) -> dict[str, Any]:
     """Record one decision. See ``record_decisions``."""
-    return record_decisions(out_dir, method, name, section_id, {distress: decision}, by, now)
+    return record_decisions(out_dir, method, name, section_id, {(distress, pass_id): decision}, by, now)
 
 
 # --- command line ----------------------------------------------------------------------------
@@ -567,6 +655,7 @@ def describe(summary: dict[str, Any]) -> str:
         f"[consensus] judgements where a rating found something: {found['judgements']}. By confidence: "
         f"{_shares(found, found['judgements'])}",
         f"[consensus] queue: {summary['queue_length']} judgements in {s[QUEUED]} sections wait for a person ({why})",
+        f"[consensus] the drives settled on different values for {summary['passes_differ']} judgements. {PASSES_NOTE}",
         f"[consensus] {summary['note']}"])
 
 

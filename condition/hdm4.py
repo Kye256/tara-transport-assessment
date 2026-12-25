@@ -26,7 +26,7 @@ _ALWAYS: dict[str, tuple[str, str | None]] = {
     "start_km": ("km", None), "end_km": ("km", None), "length_km": ("km", None),
     "carriageway_width_m": ("m", "carriageway_width_m is not given in the survey manifest"),
     "surface_type": ("text", None),
-    "potholes_per_km": ("number/km", "potholes as a rater counted them, not HDM-4 standard units of 0.1 m2; " + _JUDGED),
+    "potholes_per_km": ("number/km", "potholes as a rater counted them from the worse of the drives, not added up over both; not HDM-4 standard units of 0.1 m2; " + _JUDGED),
     "potholes_judged_share": ("share 0 to 1", None),
     "cracks_affected_length_pct": ("% of assessed length", "the widest of the crack types, because they can overlap; " + _LENGTH),
     "ravelling_affected_length_pct": ("% of assessed length", _LENGTH),

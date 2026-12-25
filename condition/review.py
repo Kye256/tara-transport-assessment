@@ -95,26 +95,28 @@ class Review:
             parts.append("</div>")
         return "".join(parts)
 
-    def _ratings_html(self, record: dict[str, Any], did: str) -> str:
+    @staticmethod
+    def _ratings_html(ratings: list[dict[str, Any]]) -> str:
         rows = "".join(
             f"<tr><td>{_e(r['run_id'])} ({_e(r['model'])})</td><td>{_e(r['pass_id'])}</td><td>{_e(r['status'])}</td>"
             f"<td>{_e(r['degree'])}</td><td>{_e(r['extent'])}</td><td>{_e(r['affected_length_m'])}</td><td>{_e(r['count'])}</td>"
             f"<td>{_e(', '.join(f'{c:.0f}' for c in r['at_m']))}</td><td>{_e(r['reason'])}</td></tr>"
-            for r in record["distresses"][did]["ratings"])
+            for r in ratings)
         return ("<table><tr><th>Run</th><th>Pass</th><th>Status</th><th>Degree</th><th>Extent</th><th>Affected m</th>"
                 f"<th>Count</th><th>Seen at m</th><th>Reason</th></tr>{rows}</table>")
 
-    def _form_html(self, item: dict[str, Any]) -> str:
-        did = _e(item["id"])
-        status = "".join(f"<label><input type='radio' name='{did}.status' value='{s}'> {s.replace('_', ' ')}</label>"
+    def _form_html(self, item: dict[str, Any], pass_id: str) -> str:
+        """The empty form for one distress in one pass."""
+        did, end = _e(item["id"]), "." + _e(pass_id)
+        status = "".join(f"<label><input type='radio' name='{did}.status{end}' value='{s}'> {s.replace('_', ' ')}</label>"
                          for s in STATUSES)
-        count = f"<label>Count <input name='{did}.count' size='4'></label>" if item.get("count") else ""
+        count = f"<label>Count <input name='{did}.count{end}' size='4'></label>" if item.get("count") else ""
         scale = "".join(f"<li>{k}: {_e(v)}</li>" for k, v in sorted(item["degrees"].items()))
-        return (f"<p>{status}</p><p><label>Degree 1 to 5 <input name='{did}.degree' size='4'></label>"
-                f"<label>Affected length, m <input name='{did}.affected_length_m' size='6'></label>{count}"
-                f"<label>Length you could judge, m <input name='{did}.assessed_length_m' size='6'></label></p>"
-                f"<p><label>Reason, if not assessable <input name='{did}.reason' size='40'></label>"
-                f"<label>Note <input name='{did}.note' size='40'></label></p>"
+        return (f"<p>{status}</p><p><label>Degree 1 to 5 <input name='{did}.degree{end}' size='4'></label>"
+                f"<label>Affected length, m <input name='{did}.affected_length_m{end}' size='6'></label>{count}"
+                f"<label>Length you could judge, m <input name='{did}.assessed_length_m{end}' size='6'></label></p>"
+                f"<p><label>Reason, if not assessable <input name='{did}.reason{end}' size='40'></label>"
+                f"<label>Note <input name='{did}.note{end}' size='40'></label></p>"
                 f"<details><summary>Degrees</summary><ul>{scale}</ul></details>")
 
     def section(self, section_id: str, error: str | None = None) -> str | None:
@@ -134,32 +136,37 @@ class Review:
                         f"{_e(r['detail'])}</p>")
         body.append(self._frames_html(section_id))
         body += [f"<p>{_e(c['run_id'])}, pass {_e(c['pass_id'])}, said: {_e(c['comment'])}</p>" for c in record["comments"]]
-        body.append(f"<h2>To decide</h2><p>Deciding as {_e(self.by)}. What is left blank goes on waiting. Without a length you "
-                    "could judge, the longest that a rating judged is used.</p>"
+        body.append(f"<h2>To decide</h2><p>Deciding as {_e(self.by)}. Each drive looks at its own side of the road and gets its "
+                    "own answer. What is left blank goes on waiting. Without a length you could judge, the longest that a rating of that "
+                    "pass judged is used.</p>"
                     f'<form method="post" action="{_section_link(section_id)}">'
                     f'<input type="hidden" name="token" value="{_e(self.token)}">')
         rest = []
         for item in self.method.asked:
             d = record["distresses"][item["id"]]
-            if d["status"] == QUEUED:
-                body.append(f"<fieldset><legend>{_e(item['name'])}</legend><p class='wait'>{_e(', '.join(d['reasons']))}</p>"
-                            f"{self._ratings_html(record, item['id'])}{self._form_html(item)}</fieldset>")
-            else:
-                who = f", {_e(d['decision']['by'])}" if d.get("decision") else ""
-                rest.append(f"<h3>{_e(item['name'])}: {_e(d['status'])}, degree {_e(d['degree'])} "
-                            f"({_e(d['confidence'])}{who})</h3>{self._ratings_html(record, item['id'])}")
+            for pass_id, p in d["passes"].items():
+                title = f"{_e(item['name'])}, pass {_e(pass_id)}"
+                table = self._ratings_html(p["ratings"])
+                if p["status"] == QUEUED:
+                    body.append(f"<fieldset><legend>{title}</legend><p class='wait'>{_e(', '.join(p['reasons']))}</p>"
+                                f"{table}{self._form_html(item, pass_id)}</fieldset>")
+                else:
+                    who = f", {_e(p['decision']['by'])}" if p.get("decision") else ""
+                    rest.append(f"<h3>{title}: {_e(p['status'])}, degree {_e(p['degree'])} ({_e(p['confidence'])}{who})</h3>{table}")
         body.append("<p><button>Save decisions</button></p></form>" if record["queued"] else "</form><p>Nothing waits here.</p>")
         body.append(f"<details><summary>Settled ({len(rest)})</summary>{''.join(rest)}</details>")
         return _page(f"Section {section_id}", "".join(body))
 
     def decide(self, section_id: str, form: dict[str, str]) -> None:
-        """Save a posted form: every distress with a status, all or none."""
-        decisions: dict[str, dict[str, Any]] = {}
-        for item in self.method.asked:
-            did = item["id"]
+        """Save a posted form: every distress and pass with a status, all or none.
+
+        A field without a pass, ``potholes.status``, is for every pass that waits.
+        """
+        decisions: dict[tuple[str, str | None], dict[str, Any]] = {}
+        for did, pass_id in [(i["id"], p) for i in self.method.asked for p in (None, *(p.id for p in self.manifest.passes))]:
             given: dict[str, Any] = {}
             for key in ("status", "reason", "note", *NUMBERS):
-                text = form.get(f"{did}.{key}", "").strip()
+                text = form.get(f"{did}.{key}" + (f".{pass_id}" if pass_id is not None else ""), "").strip()
                 if text and key in NUMBERS:
                     try:
                         given[key] = NUMBERS[key](text)
@@ -170,7 +177,7 @@ class Review:
             if given and "status" not in given:
                 raise ConsensusError(f"{did}: say present, absent or not assessable")
             if given:
-                decisions[did] = given
+                decisions[did, pass_id] = given
         if not decisions:
             raise ConsensusError("no decision was filled in")
         with self.lock:
