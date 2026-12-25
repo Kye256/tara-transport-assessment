@@ -7,9 +7,13 @@
 # may be tuned on calibration data only.
 
 id: consensus
-version: "0.1"
+version: "0.2"
 
-# Fewer usable ratings than this give no value. One rating alone has nothing to agree with.
+# Since 0.2 ratings are compared within one pass (one drive along the road), and each pass keeps its own
+# value. Two passes in opposite directions look at opposite lanes: they can differ and both be right,
+# so a difference between them is recorded, not queued. The section takes the value of its worse pass.
+
+# Fewer usable ratings of a pass than this give no value. One rating alone has nothing to agree with.
 min_ratings: 2
 
 # Ratings are compared in steps: the spread of degree (absent counts as 0) or, among the ratings that
@@ -18,8 +22,8 @@ min_ratings: 2
 medium_max_steps: 1
 
 # What each finding does. Every reason stands in exactly one list.
-#   withhold_section:  every distress of the section waits for a person.
-#   withhold_distress: that distress waits for a person; the others keep their values.
+#   withhold_section:  every distress of that pass in the section waits for a person.
+#   withhold_distress: that distress of that pass waits for a person; the others keep their values.
 #   note:              recorded, nothing waits.
 reasons:
   withhold_section:
