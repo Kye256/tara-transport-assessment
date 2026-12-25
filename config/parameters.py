@@ -291,3 +291,7 @@ RATING_SCHEMA_CHECK_MAX_TOKENS = 16
 # the request wrapper (the schema alone is about 1,000 tokens).
 RATING_TEXT_CHARS_PER_TOKEN = 3.0
 RATING_REQUEST_OVERHEAD_TOKENS = 2000
+
+# --- Condition engine: exports (stage 10) ---
+EXPORT_SEGMENT_LENGTHS_M = (500, 1000)  # default lengths of `condition export`; whole multiples of the section length
+HOMOGENEOUS_MIN_LENGTH_M = 200.0        # a shorter run joins its nearest neighbour in class; a judgement, not a standard
