@@ -1,6 +1,6 @@
 # condition: section-based condition engine (v2)
 
-Phases 0 and 1, the rating method (stage 5) and the rater (stage 6). The rater is the only part that can call the API, and only with `--execute` and a US dollar cap.
+Phases 0 and 1, the rating method (stage 5), the rater (stage 6), the consensus of its runs (stage 9) and the exports (stage 10). The rater is the only part that can call the API, and only with `--execute` and a US dollar cap.
 
 ## Start with ingest
 
@@ -166,4 +166,30 @@ venv/bin/python -m condition rate survey.yaml --model claude-opus-5-5 --run-id o
 - `--collect` returns while the batch runs, then writes `ratings/<run id>/ratings.jsonl`, one row per request in job order, and replaces the reservation in the ledger with the cost of the tokens used. A rated row is the stage 5 section rating plus `status: "rated"`, the answer as given, token usage and cost. Anything else is `status: "failed"` with `failure` (`errored`, `expired`, `canceled`, `no_result`, `refusal`, `max_tokens`, `invalid_json`, `invalid_answer`), a `detail` and the raw text where there is one; it carries no distresses. Nothing is retried on its own and nothing is filled in.
 - `condition.pilot.report(out_dir, run_ids)` writes `ratings/pilot_report.json`: per run the cost, failures by kind and the share of frames reported not visible; per pair of runs how often distress statuses and degrees agree. Agreement says whether ratings repeat, not whether they are right. Gate C (`docs/build/gate-C.md`) is answered from it.
 
+## Consensus and review (stage 9)
+
+```
+venv/bin/python -m condition consensus survey.yaml --runs fable-a,opus-a --name c1       # combine collected runs
+venv/bin/python -m condition review survey.yaml --name c1 --by "Your Name"               # decide what waits
+```
+
+- `consensus` combines two or more collected runs, over all passes, per section and distress, by the rules in `condition/consensus_rules.yaml` (this project's own; changed only through a `spec/` pull request). No step apart is `high` confidence; one step of degree or extent is `medium` and takes the more severe rating, whole (`taken_from`); more waits for a person. `absent` counts as degree 0. `differs_by` says whether ratings differ between runs of a model, between models or between passes (which see opposite lanes).
+- A failed or missing rating, a thin section or a pass off the reference line withholds the whole section; a disagreement, a distress someone could not assess, or fewer than two usable ratings withholds that distress. What is withheld has status `queued` and no value. A pass with no usable frame in a section is only noted.
+- Output in `consensus/<name>/`: `consensus.jsonl` (one record per rated section, with every rating, the reasons and the provenance), `consensus.csv`, `queue.csv`, `summary.json`. The same inputs give the same files. A name belongs to its runs, method and rules. Runs that saw different pictures, or pictures no longer in `frames.csv`, are refused.
+- `review` serves a page on this machine only (127.0.0.1) with the frames at native size, what each rating said, and an empty form. Decisions are appended to `consensus/<name>/decisions.jsonl` with name and time and applied on top; the rating files are never written to. The latest decision counts.
+- Agreement shows that ratings repeat, not that they are right. Whoever decides on the review page has seen the models' answers, so decisions (`saw_model_output`) must not be used to measure the models.
+
 Tests: `venv/bin/python -m pytest condition/tests` (synthetic GPX and video).
+
+## Exports (stage 10)
+
+```
+venv/bin/python -m condition export survey.yaml --name c1 --segments 500,1000
+```
+
+- Writes `export/<name>/` from one consensus: `sections.csv` and `sections.geojson` (every 100 m section of the road, with `state` rated, queued or not_rated), `segments_<L>m.csv` and `segments_homogeneous.csv`, `hdm4_sections.csv` with `hdm4_fields.csv`, `not_surveyed.csv`, `report.html` and `export.json`. These files hold the road's coordinates: keep them out of the repository.
+- Segments add up metres and counts and work the extent out again (`condition/segments.py`). An empty value means not known, never sound; `judged_m`, `queued_m`, `not_assessable_m` and `not_rated_m` add up to the segment's length. The visual index covers rated items only and must not be compared with a full VCI.
+- Homogeneous sections break where the class of the worst degree changes; a run under 200 m joins its nearest neighbour in class (`HOMOGENEOUS_MIN_LENGTH_M`, a judgement). Waiting and not rated road is never joined to judged road.
+- `hdm4_sections.csv` is a table to load by hand, not an HDM-4 import file. Roughness, rutting, texture, strength and every area are left empty, with the reason in `hdm4_fields.csv`. Potholes per km are a rater's count, not HDM-4's standard units. Its rows trace to `sections.csv` by chainage.
+- `condition/appraisal.py` turns the rows of `sections.csv` into the appraisal's condition record and the inputs of `engine.cba.run_cba`. A person gives the IRI and its source; a missing surface type, IRI, traffic or cost raises. `app.py` does not use it yet (stage 11).
+- `report.html` opens with the share of the road rated, waiting and not rated. It needs no network. The roadside is not surveyed by any stage, and the report says so.
