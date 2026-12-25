@@ -291,13 +291,13 @@ def _as_rating(row: dict[str, Any], did: str, length_m: float, method: Method) -
             "count": d["count"], "at_m": d["at_m"], "reason": d["reason"]}
 
 
-def _apply_decision(method: Method, distress: dict[str, Any], decision: dict[str, Any]) -> None:
+def _apply_decision(method: Method, distress: dict[str, Any], decision: dict[str, Any], pass_id: str) -> None:
     """Put a person's decision in place of the value. The ratings and the reasons for asking stay."""
-    present = decision["status"] == "present"
-    distress.update({key: decision[key] for key in ("status", "degree", "affected_length_m", "assessed_length_m",
-                                                     "count", "reason")},
-                    extent=rating.extent_code(method, 100.0 * decision["affected_length_m"] / decision["assessed_length_m"])
-                    if present else None,
+    assessed = (decision["assessed_length_m"] or {}).get(pass_id)
+    distress.update({key: decision[key] for key in ("status", "degree", "affected_length_m", "count", "reason")},
+                    assessed_length_m=assessed,
+                    extent=rating.extent_code(method, 100.0 * decision["affected_length_m"] / assessed)
+                    if decision["status"] == "present" else None,
                     at_m=[], taken_from=None, confidence=PERSON,
                     decision={key: decision[key] for key in ("by", "time_utc", "note")})
 
@@ -356,7 +356,7 @@ def _section_record(method: Method, rules: Rules, section: dict[str, Any], rows:
             d["waited"] = d["status"] == QUEUED  # stays true once a person has decided
             decision = _latest(decisions.get(did, []), pass_id, d["waited"])
             if decision:
-                _apply_decision(method, d, decision)
+                _apply_decision(method, d, decision, pass_id)
             passes[pass_id] = d
         distresses[did] = _across(passes, ratings)
     pictures = {r["pass_id"]: r["image_sha256"] for r in rows.values()}
@@ -551,7 +551,8 @@ def check_decision(method: Method, record: dict[str, Any], distress: str, decisi
                    pass_id: str | None = None) -> dict[str, Any]:
     """A decision with every field in place, or ConsensusError saying what does not hold together.
 
-    Without ``pass_id`` it is for every pass of the distress that has no agreed value.
+    Without ``pass_id`` it is for every pass of the distress that has no agreed value. In the result
+    ``assessed_length_m`` is by pass, because two passes need not have seen the same length.
     """
     item = next((i for i in method.asked if i["id"] == distress), None)
     if item is None:
@@ -574,15 +575,17 @@ def check_decision(method: Method, record: dict[str, Any], distress: str, decisi
         if not out["reason"]:
             raise ConsensusError(f"{distress}: not_assessable needs a reason")
         return out
-    if decision.get("assessed_length_m") is not None:
-        assessed = _number(decision["assessed_length_m"], f"{distress}: assessed_length_m")
-    else:
-        assessed = max((r["assessed_length_m"] for d in record["distresses"].values() for r in d["ratings"]
-                        if not of_passes or r["pass_id"] in of_passes), default=0.0)
-        if not assessed:
-            raise ConsensusError(f"{distress}: no rating says how much road was seen here; give assessed_length_m")
-    if assessed > record["length_m"]:
-        raise ConsensusError(f"{distress}: assessed_length_m {assessed} is longer than the section ({record['length_m']} m)")
+    given_m = decision.get("assessed_length_m")
+    if given_m is not None:
+        given_m = _number(given_m, f"{distress}: assessed_length_m")
+        if given_m > record["length_m"]:
+            raise ConsensusError(f"{distress}: assessed_length_m {given_m} is longer than the section ({record['length_m']} m)")
+    assessed = {}
+    for p in of_passes or record["distresses"][distress]["passes"]:
+        seen = [r["assessed_length_m"] for d in record["distresses"].values() for r in d["ratings"] if r["pass_id"] == p]
+        assessed[p] = given_m if given_m is not None else max(seen, default=0.0)
+        if not assessed[p]:
+            raise ConsensusError(f"{distress}: no rating says how much road pass {p} saw here; give assessed_length_m")
     out["assessed_length_m"] = assessed
     counted = bool(item.get("count"))
     if status == "absent":
@@ -590,8 +593,9 @@ def check_decision(method: Method, record: dict[str, Any], distress: str, decisi
         return out
     out["degree"] = _whole(decision.get("degree"), f"{distress}: degree", "1 to 5", PRESENT_DEGREES[0], PRESENT_DEGREES[-1])
     out["affected_length_m"] = _number(decision.get("affected_length_m"), f"{distress}: affected length")
-    if out["affected_length_m"] > assessed:
-        raise ConsensusError(f"{distress}: affected length {out['affected_length_m']} m is more than the {assessed} m assessed")
+    for p, metres in assessed.items():
+        if out["affected_length_m"] > metres:
+            raise ConsensusError(f"{distress}: affected length {out['affected_length_m']} m is more than pass {p} saw ({metres} m)")
     if counted:
         out["count"] = _whole(decision.get("count"), f"{distress}: count", "a whole number of at least 1", 1)
     elif decision.get("count") is not None:
