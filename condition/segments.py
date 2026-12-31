@@ -46,19 +46,31 @@ def _sources(summary: dict[str, Any]) -> dict[str, str]:
             "method_version": summary["method_version"], "rules_version": summary["rules_version"]}
 
 
+def _values(d: dict[str, Any]) -> dict[str, Any]:
+    """A distress of the consensus: the section's value, the pass it comes from, and what each pass says."""
+    passes = {pass_id: {key: p[key] for key in VALUE_KEYS} for pass_id, p in d["passes"].items()}
+    # A person's decision has no rating to name, so the pass is the one that holds the section's value.
+    source = None
+    if d["status"] in JUDGED:
+        same = [key for key in sorted(passes) if all(passes[key][k] == d[k] for k in VALUE_KEYS if k != "confidence")]
+        source = d["taken_from"]["pass_id"] if d["taken_from"] else same[0]
+    return {**{key: d[key] for key in VALUE_KEYS}, "from_pass": source, "passes": passes}
+
+
 def _row(method: Method, section: dict[str, Any], record: dict[str, Any] | None, surface_type: str,
          sources: dict[str, str]) -> dict[str, Any]:
     if record is None:
-        blank = {**dict.fromkeys(VALUE_KEYS), "status": NOT_RATED}
-        distresses = {item["id"]: dict(blank) for item in method.asked}
+        blank = {**dict.fromkeys(VALUE_KEYS), "status": NOT_RATED, "from_pass": None}
+        distresses = {item["id"]: {**blank, "passes": {}} for item in method.asked}
         state = NOT_RATED
     else:
-        distresses = {item["id"]: {key: record["distresses"][item["id"]][key] for key in VALUE_KEYS} for item in method.asked}
+        distresses = {item["id"]: _values(record["distresses"][item["id"]]) for item in method.asked}
         state = QUEUED if record["queued"] else RATED
     return {"section_id": section["section_id"], "section_index": section["section_index"],
             "start_m": float(section["start_m"]), "end_m": float(section["end_m"]), "length_m": float(section["length_m"]),
             "state": state, "confidence": record["confidence"] if record else None, "surface_type": surface_type,
             "distresses": distresses, "image_sha256": record["image_sha256"] if record else [],
+            "pass_image_sha256": record["pass_image_sha256"] if record else {},
             "sources": sources}
 
 

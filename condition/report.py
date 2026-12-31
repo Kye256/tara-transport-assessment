@@ -30,7 +30,8 @@ LIMITS = (
     "Faint and narrow cracks are below what the pictures resolve, so \"none found\" does not mean that there are none.",
     "Each length is the number of pictures that show a distress times the spacing between pictures. It is a length of road, "
     "not an area.",
-    "Two drives in opposite directions look at different lanes. They can differ and both be right.",
+    "Two drives in opposite directions look at different lanes, so they can differ and both be right. Each section shows "
+    "the worse of the drives, and lengths and counts of the two are not added up. passes.csv holds each drive by itself.",
     "The accuracy of these ratings against an engineer's survey has not been shown yet.",
 )
 
@@ -99,13 +100,20 @@ def _fill(cls: str) -> str:
 
 def _about(names: dict[str, str], row: dict[str, Any]) -> str:
     """What a section says when it is pointed at."""
+    def other(did: str, d: dict[str, Any]) -> str:
+        """What the other drives settled on, where that is not the section's value."""
+        said = [f"{pass_id}: degree {p['degree']}, {p['affected_length_m']:g} m" if p["status"] == "present"
+                else f"{pass_id}: {STATUS_NAMES[p['status']]}" for pass_id, p in d["passes"].items()
+                if pass_id != d["from_pass"] and (p["status"], p["degree"], p["extent"]) != (d["status"], d["degree"], d["extent"])]
+        return f" ({'; '.join(said)})" if said else ""
+
     parts = [f"{row['section_id']}: {CLASS_NAMES[segments.condition_class(row)]}"]
     for did, d in row["distresses"].items():
         if d["status"] == "present":
             count = f", {d['count']} counted" if d["count"] is not None else ""
-            parts.append(f"{names[did]}: degree {d['degree']}, {d['affected_length_m']:g} m{count}, {d['confidence']} confidence")
+            parts.append(f"{names[did]}: degree {d['degree']}, {d['affected_length_m']:g} m{count}, {d['confidence']} confidence{other(did, d)}")
     for status in (segments.QUEUED, segments.NOT_ASSESSABLE):
-        held = [names[did] for did, d in row["distresses"].items() if d["status"] == status]
+        held = [names[did] + other(did, d) for did, d in row["distresses"].items() if d["status"] == status]
         if held:
             parts.append(f"{STATUS_NAMES[status].capitalize()}: {', '.join(held)}")
     return "\n".join(parts)
@@ -176,7 +184,7 @@ def _map(table: list[dict[str, Any]], lines: dict[str, dict[str, Any]], names: d
              f'<text class="soft" x="{MAP_WIDTH - 40}" y="16">N ↑</text>')
     key = "".join(f'<span><svg class="k" viewBox="0 0 28 14" aria-hidden="true"><path class="m m-{c}" d="M0 7h28"/></svg>{_e(t)}</span>'
                   for c, t in CLASS_NAMES.items())
-    return (f'<h2>Map</h2><p class="soft">Each 100 m section by its worst degree. The line is the road as surveyed; a thicker line is '
+    return (f'<h2>Map</h2><p class="soft">Each 100 m section by its worst degree, in the worse of the drives. The line is the road as surveyed; a thicker line is '
             f'worse. Point at a section for what was found there.</p><div class="key">{key}</div>'
             f'<svg viewBox="0 0 {MAP_WIDTH} {MAP_HEIGHT}" role="img" aria-label="Map of the road by worst degree">'
             f"{''.join(drawn)}{''.join(marks)}{scale}{''.join(hits)}</svg>")

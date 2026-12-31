@@ -51,7 +51,29 @@ def _section_rows(method: Method, table: list[dict[str, Any]]) -> list[dict[str,
             d = r["distresses"][did]
             row[f"{did}_status"] = d["status"]
             row.update({f"{did}_{SHORT.get(key, key)}": d[key] for key in SECTION_KEYS})
+            row[f"{did}_from_pass"] = d["from_pass"]
         out.append({**row, **r["sources"], "image_sha256": ";".join(r["image_sha256"])})
+    return out
+
+
+def _directions(manifest: Manifest) -> dict[tuple[str, str], str]:
+    """Which way each pass went along the road in each section, from ``pass_agreement.csv``."""
+    with open(manifest.out_dir / "pass_agreement.csv", newline="", encoding="utf-8") as f:
+        return {(r["pass_id"], r["section_id"]): r["direction"] for r in csv.DictReader(f)}
+
+
+def _pass_rows(table: list[dict[str, Any]], pass_ids: list[str], directions: dict[tuple[str, str], str]) -> list[dict[str, Any]]:
+    """What each drive says by itself: one row per section, pass and distress, ``not_rated`` where it has no word."""
+    out = []
+    for r in table:
+        for pass_id in pass_ids:
+            pictures = r["pass_image_sha256"].get(pass_id)
+            listed = hashlib.sha256("\n".join(pictures).encode()).hexdigest() if pictures else None
+            for did, d in r["distresses"].items():
+                value = d["passes"].get(pass_id) or {"status": segments.NOT_RATED}
+                out.append({"section_id": r["section_id"], "start_m": r["start_m"], "end_m": r["end_m"], "pass_id": pass_id,
+                            "direction": directions.get((pass_id, r["section_id"])), "distress": did,
+                            **{key: value.get(key) for key in segments.VALUE_KEYS}, **r["sources"], "image_list_sha256": listed})
     return out
 
 
@@ -148,6 +170,7 @@ def build(manifest: Manifest, method: Method, name: str, lengths: Iterable[float
         "sections.geojson": _json({"type": "FeatureCollection", "features": [
             {"type": "Feature", "geometry": lines[r["section_id"]], "properties": r} for r in section_rows]}),
         **{f"segments_{key}.csv": _csv(_segment_rows(value)) for key, value in merged.items()},
+        "passes.csv": _csv(_pass_rows(table, [p.id for p in manifest.passes], _directions(manifest))),
         "hdm4_sections.csv": _csv(hdm4_rows), "hdm4_fields.csv": _csv(hdm4.field_list(hdm4_rows)),
         "not_surveyed.csv": _csv(unknown),
         "report.html": report.render(manifest, method, summary, record, table, merged[HOMOGENEOUS], lines, unknown),
