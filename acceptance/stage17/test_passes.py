@@ -104,7 +104,7 @@ def test_one_rating_in_each_drive_is_not_two_ratings_of_the_same_thing(tmp_path)
     h.rate(tmp_path, "b", {("out", 1): {"potholes": h.cannot_tell()}})
     make(tmp_path)
     d = h.records(tmp_path)["0+100"]["distresses"]["potholes"]
-    assert all(set(p["reasons"]) == {"not_assessable", "too_few_ratings"} for p in d["passes"].values())
+    assert all("not_assessable" in p["reasons"] and p["confidence"] is None and p["degree"] is None for p in d["passes"].values())
 
 
 @pytest.mark.parametrize("case", ["failed_rating", "missing_rating", "thin_section", "off_line"])
