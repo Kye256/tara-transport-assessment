@@ -306,10 +306,10 @@ def test_a_name_belongs_to_its_runs(tmp_path, capsys):
 
 @pytest.fixture
 def doubtful(tmp_path) -> Path:
-    """Section 0+200 has potholes in run a only, and run b could not judge bleeding there."""
+    """Section 0+200 has potholes and bleeding in run a only; run b could not judge bleeding there."""
     h.survey(tmp_path)
     pot = {"potholes": h.present(3, 2, count=2)}
-    h.rate(tmp_path, "a", {("out", 2): pot, ("back", 2): pot}, comment="<b>two</b> potholes")
+    h.rate(tmp_path, "a", {("out", 2): {**pot, "bleeding": h.present(2, 2)}, ("back", 2): pot}, comment="<b>two</b> potholes")
     h.rate(tmp_path, "b", {("out", 2): {"bleeding": h.cannot_tell("sun <glare>")}})
     assert make(tmp_path) == 0
     return tmp_path

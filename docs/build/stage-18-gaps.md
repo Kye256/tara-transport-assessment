@@ -36,7 +36,7 @@ recording a gap would hide what was seen. The pilot has 4, 2 and 0 of these for 
 - Stage 17 merged.
 - `condition/consensus_rules.yaml` version 0.3 and `acceptance/stage18/`, which this specification supplies. It also
   changes the checks that held the old rule: in `acceptance/stage09/test_consensus.py` one case changes, one test is
-  turned round and the case "none could tell" moves to stage 18; in `acceptance/stage17/test_passes.py` one assertion
+  turned round, one made-up section gets a finding so that it still waits, and the case "none could tell" moves to stage 18; in `acceptance/stage17/test_passes.py` one assertion
   now says that there is no value, not which reason. They pass with the code before and after this stage.
 
 A consensus made under an earlier version keeps its name and is refused; build it again under a new name.
