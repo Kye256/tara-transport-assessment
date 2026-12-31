@@ -24,6 +24,7 @@ MEDIA_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}
 CUSTOM_ID = re.compile(r"[a-zA-Z0-9_-]{1,64}")
 STOP_FAILURES = {"refusal": "refusal", "max_tokens": "max_tokens"}
 NEVER_RAN = ("errored", "expired", "canceled")
+SCHEMA_WORDS = ("schema", "grammar", "output_config")  # one of these is in the API's message when it refuses a schema
 
 
 class RaterError(ValueError):
@@ -36,13 +37,14 @@ def image_tokens(width: int, height: int) -> int:
     return math.ceil(width / patch) * math.ceil(height / patch)
 
 
-def jobs(rows: list[dict], section_length_m: float, spacing_m: float,
-         sections: list[str] | None = None) -> tuple[list[dict], list[dict]]:
+def jobs(rows: list[dict], section_length_m: float, spacing_m: float, sections: list[str] | None = None,
+         road_length_m: float | None = None) -> tuple[list[dict], list[dict]]:
     """One job per pass and section, from frames.csv rows.
 
     Only frames whose status is ``ok`` and that carry no flag are sent, in chainage order. Returns
     ``(jobs, empty)``: sections with no usable frame are returned apart, never dropped. ``sections``
-    limits the jobs to those section ids. A job's ``custom_id`` is ``<pass>-<section_index>``, which
+    limits the jobs to those section ids. ``road_length_m`` is where the road ends: the last section
+    stops there, not a whole section length on. Frames beyond it raise RaterError. A job's ``custom_id`` is ``<pass>-<section_index>``, which
     the Batches API accepts; a pass id it would not accept, or more than RATING_MAX_IMAGES frames in a
     job, raises RaterError.
     """
@@ -57,9 +59,14 @@ def jobs(rows: list[dict], section_length_m: float, spacing_m: float,
         custom_id = f"{pass_id}-{index}"
         if not CUSTOM_ID.fullmatch(custom_id):
             raise RaterError(f"pass id {pass_id!r} cannot name a batch request: use letters, digits, - and _ only")
+        start, end = index * section_length_m, (index + 1) * section_length_m
+        if road_length_m is not None:
+            end = min(end, road_length_m)
+            if any(float(r["target_chainage_m"]) > road_length_m for r in group):
+                raise RaterError(f"{custom_id} has frames beyond the end of the road at {road_length_m:.0f} m; "
+                                 "the road limits changed since frames.csv was written, so run frames again")
         job = {"custom_id": custom_id, "pass_id": pass_id, "section_index": index,
-               "section_id": group[0]["section_id"], "chainage_start_m": index * section_length_m,
-               "chainage_end_m": (index + 1) * section_length_m, "spacing_m": spacing_m, "targets": len(group)}
+               "section_id": group[0]["section_id"], "chainage_start_m": start, "chainage_end_m": end, "spacing_m": spacing_m, "targets": len(group)}
         usable = sorted((r for r in group if r["status"] == "ok" and not r.get("flags")),
                         key=lambda r: float(r["target_chainage_m"]))
         if not usable:
@@ -327,7 +334,8 @@ def collect(out_dir: str | Path, method: Method, prompt: Prompt, run_id: str, cl
     in a batch that was never sent is ``not_sent``; a sent job the batch says nothing about is
     ``no_result``. A result whose ``custom_id`` was not sent in the batch it came back from raises
     RaterError and nothing is written. Raises RaterError for a dry run, a run already collected, or a
-    prompt or method that changed since the run was sent. The summary gives counts, failures by
+    prompt or method that changed since the run was sent. ``ratings.jsonl`` appears only once the ledger is
+    settled, so a collect that is stopped part way can be run again. The summary gives counts, failures by
     kind, cost and the largest output of any billed request and of any rated one.
     """
     run_dir = _run_dir(out_dir, run_id)
@@ -359,7 +367,8 @@ def collect(out_dir: str | Path, method: Method, prompt: Prompt, run_id: str, cl
             rows[result.custom_id] = row_from_result(method, record, by_id[result.custom_id], run_id, result)
     ordered = [rows.get(cid) or _failed(record, job, run_id, "no_result", "the batch returned nothing for this request")
                for cid, job in by_id.items()]
-    with open(run_dir / "ratings.jsonl", "w", encoding="utf-8") as f:
+    tmp = run_dir / "ratings.jsonl.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
         for row in ordered:
             f.write(json.dumps(row) + "\n")
     cost = sum(r.get("cost_usd", 0.0) for r in ordered)
@@ -370,7 +379,9 @@ def collect(out_dir: str | Path, method: Method, prompt: Prompt, run_id: str, cl
             failures[r["failure"]] = failures.get(r["failure"], 0) + 1
     billed = [r["usage"]["output_tokens"] for r in ordered if "usage" in r]
     billed_rated = [r["usage"]["output_tokens"] for r in ordered if "usage" in r and r["status"] == "rated"]
+    # Settled first: the file is what marks a run as collected, and settling twice still counts the run once.
     _ledger(out_dir).settle(run_id, cost, rated=rated, failed=len(ordered) - rated)
+    tmp.replace(run_dir / "ratings.jsonl")
     return {"run_id": run_id, "rated": rated, "failed": len(ordered) - rated, "failures": failures,
             "cost_usd": round(cost, 4), "max_output_tokens": max(billed) if billed else None,
             "max_output_tokens_rated": max(billed_rated) if billed_rated else None}
@@ -409,8 +420,9 @@ def check_schema(out_dir: str | Path, method: Method, model: str, run_id: str, c
     required; a small ceiling is reserved in the ledger under ``run_id``, and one text-only request
     with ``RATING_SCHEMA_CHECK_MAX_TOKENS`` of output and the answer schema is sent directly (not
     batched). Any answer means the schema compiled (``ok`` True, cost at full price from the
-    reported tokens); an error with status 400 means it was refused (``ok`` False, ``error`` its
-    text, cost 0). Any other failure raises RaterError: the check was not made, nothing is recorded
+    reported tokens); an error with status 400 whose message is about the schema means it was
+    refused (``ok`` False, ``error`` its text, cost 0). Any other failure, such as the 400 the API gives
+    at a spend limit (https://platform.claude.com/docs/en/api/errors), raises RaterError: the check was not made, nothing is recorded
     and the reservation stays. A check that was made is settled in the ledger and appended to
     ``ratings/schema_checks.jsonl``.
     """
@@ -433,8 +445,9 @@ def check_schema(out_dir: str | Path, method: Method, model: str, run_id: str, c
             model=model, max_tokens=P.RATING_SCHEMA_CHECK_MAX_TOKENS,
             messages=[{"role": "user", "content": SCHEMA_CHECK_TEXT}],
             output_config={"format": {"type": "json_schema", "schema": answer_schema(method)}})
-    except Exception as e:  # noqa: BLE001 - sorted into refused (400) and not made (anything else)
-        if getattr(e, "status_code", None) != 400:
+    except Exception as e:  # noqa: BLE001 - sorted into refused (400, about the schema) and not made
+        about_schema = any(word in str(e).lower() for word in SCHEMA_WORDS)
+        if getattr(e, "status_code", None) != 400 or not about_schema:
             raise RaterError(f"the schema check for {model} could not be made: {e}") from e
         done.update(executed=True, ok=False, error=str(e), cost_usd=0.0)
     else:
@@ -469,7 +482,7 @@ def main(argv: list[str]) -> int:
     import csv
     import sys
 
-    from condition import frames, pilot
+    from condition import frames, pilot, reference
     from condition.manifest import load_manifest
     from condition.method import load_method, render_prompt
 
@@ -537,7 +550,8 @@ def main(argv: list[str]) -> int:
             with open(m.out_dir / "section_frames.csv", newline="", encoding="utf-8") as f:
                 chosen = pilot.pick_sections(list(csv.DictReader(f)), a.pilot)
         job_list, empty = jobs(frames.read_frames_csv(m.out_dir / "frames.csv"),
-                               m.section_length_m, m.frame_spacing_m, chosen)
+                               m.section_length_m, m.frame_spacing_m, chosen,
+                               reference.load_centreline(m.out_dir / "centreline.json").length_m)
         record = run(m.out_dir, method, prompt, job_list, a.model, a.run_id, a.cap_usd, a.execute, client)
         n = len(record["batches"])
         plan = f"{n} batch" if n == 1 else f"{n} batches"
