@@ -1,6 +1,6 @@
 # condition: section-based condition engine (v2)
 
-Phases 0 and 1, the rating method (stage 5), the rater (stage 6) and the consensus of its runs (stage 9). The rater is the only part that can call the API, and only with `--execute` and a US dollar cap.
+Phases 0 and 1, the rating method (stage 5), the rater (stage 6), the consensus of its runs (stage 9) and the exports (stage 10). The rater is the only part that can call the API, and only with `--execute` and a US dollar cap.
 
 ## Start with ingest
 
@@ -180,3 +180,16 @@ venv/bin/python -m condition review survey.yaml --name c1 --by "Your Name"      
 - Agreement shows that ratings repeat, not that they are right. Whoever decides on the review page has seen the models' answers, so decisions (`saw_model_output`) must not be used to measure the models.
 
 Tests: `venv/bin/python -m pytest condition/tests` (synthetic GPX and video).
+
+## Exports (stage 10)
+
+```
+venv/bin/python -m condition export survey.yaml --name c1 --segments 500,1000
+```
+
+- Writes `export/<name>/` from one consensus: `sections.csv` and `sections.geojson` (every 100 m section of the road, with `state` rated, queued or not_rated), `segments_<L>m.csv` and `segments_homogeneous.csv`, `hdm4_sections.csv` with `hdm4_fields.csv`, `not_surveyed.csv`, `report.html` and `export.json`. These files hold the road's coordinates: keep them out of the repository.
+- Segments add up metres and counts and work the extent out again (`condition/segments.py`). An empty value means not known, never sound; `judged_m`, `queued_m`, `not_assessable_m` and `not_rated_m` add up to the segment's length. The visual index covers rated items only and must not be compared with a full VCI.
+- Homogeneous sections break where the class of the worst degree changes; a run under 200 m joins its nearest neighbour in class (`HOMOGENEOUS_MIN_LENGTH_M`, a judgement). Waiting and not rated road is never joined to judged road.
+- `hdm4_sections.csv` is a table to load by hand, not an HDM-4 import file. Roughness, rutting, texture, strength and every area are left empty, with the reason in `hdm4_fields.csv`. Potholes per km are a rater's count, not HDM-4's standard units. Its rows trace to `sections.csv` by chainage.
+- `condition/appraisal.py` turns the rows of `sections.csv` into the appraisal's condition record and the inputs of `engine.cba.run_cba`. A person gives the IRI and its source; a missing surface type, IRI, traffic or cost raises. `app.py` does not use it yet (stage 11).
+- `report.html` opens with the share of the road rated, waiting and not rated. It needs no network. The roadside is not surveyed by any stage, and the report says so.

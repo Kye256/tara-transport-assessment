@@ -154,6 +154,9 @@ def main(argv: list[str] | None = None) -> int:
     if argv and argv[0] == "review":
         from condition import review
         return review.main(argv[1:])
+    if argv and argv[0] == "export":
+        from condition import export
+        return export.main(argv[1:])
     if argv and argv[0] == "store":
         from condition import store  # needs boto3; the other stages do not
         return store.main(argv[1:])
