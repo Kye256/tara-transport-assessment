@@ -54,13 +54,18 @@ def _values(d: dict[str, Any]) -> dict[str, Any]:
     if d["status"] in JUDGED:
         same = [key for key in sorted(passes) if all(passes[key][k] == d[k] for k in VALUE_KEYS if k != "confidence")]
         source = d["taken_from"]["pass_id"] if d["taken_from"] else same[0]
-    return {**{key: d[key] for key in VALUE_KEYS}, "from_pass": source, "passes": passes}
+    return {**{key: d[key] for key in VALUE_KEYS}, "from_pass": source, "gap_passes": d["gap_passes"], "passes": passes}
+
+
+def gaps(row: dict[str, Any]) -> list[str]:
+    """The distresses that at least one drive could not judge in a section."""
+    return [did for did, d in row["distresses"].items() if d["gap_passes"]]
 
 
 def _row(method: Method, section: dict[str, Any], record: dict[str, Any] | None, surface_type: str,
          sources: dict[str, str]) -> dict[str, Any]:
     if record is None:
-        blank = {**dict.fromkeys(VALUE_KEYS), "status": NOT_RATED, "from_pass": None}
+        blank = {**dict.fromkeys(VALUE_KEYS), "status": NOT_RATED, "from_pass": None, "gap_passes": []}
         distresses = {item["id"]: {**blank, "passes": {}} for item in method.asked}
         state = NOT_RATED
     else:
@@ -129,7 +134,7 @@ def fixed(rows: list[dict[str, Any]], length_m: float) -> list[list[dict[str, An
 def condition_class(row: dict[str, Any]) -> str:
     """``none``, ``slight``, ``warning`` or ``severe`` by the worst degree; else ``queued`` or ``not_rated``.
 
-    A rated section where every distress was decided as not assessable is ``not_rated``: nothing is
+    A rated section where no distress could be judged is ``not_rated``: nothing is
     known of it.
     """
     if row["state"] != RATED:

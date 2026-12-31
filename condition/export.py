@@ -43,6 +43,7 @@ def _section_rows(method: Method, table: list[dict[str, Any]]) -> list[dict[str,
         row = {key: r[key] for key in ("section_id", "section_index", "start_m", "end_m", "length_m", "surface_type",
                                        "state", "confidence")}
         row["waiting"] = ";".join(waiting)
+        row["gaps"] = ";".join(segments.gaps(r))
         for item in method.distresses:
             did = item["id"]
             if item["dashcam"] == "no":
@@ -52,6 +53,7 @@ def _section_rows(method: Method, table: list[dict[str, Any]]) -> list[dict[str,
             row[f"{did}_status"] = d["status"]
             row.update({f"{did}_{SHORT.get(key, key)}": d[key] for key in SECTION_KEYS})
             row[f"{did}_from_pass"] = d["from_pass"]
+            row[f"{did}_gap_passes"] = ";".join(d["gap_passes"])
         out.append({**row, **r["sources"], "image_sha256": ";".join(r["image_sha256"])})
     return out
 
@@ -111,14 +113,17 @@ def coverage(table: list[dict[str, Any]]) -> dict[str, Any]:
                for s in (segments.RATED, segments.QUEUED, segments.NOT_RATED)}
     seen = [d["status"] for r in table if r["state"] != segments.NOT_RATED for d in r["distresses"].values()]
     return {"length_m": total, "lengths_m": lengths, "shares": {s: v / total for s, v in lengths.items()},
-            "sections": len(table), "judgements": len(seen), "judgements_settled": len(seen) - seen.count(segments.QUEUED)}
+            "sections": len(table), "judgements": len(seen), "judgements_settled": len(seen) - seen.count(segments.QUEUED) - seen.count(segments.NOT_ASSESSABLE),
+            "judgements_not_assessable": seen.count(segments.NOT_ASSESSABLE),
+            "sections_with_gaps": sum(bool(segments.gaps(r)) for r in table)}
 
 
 # --- files -----------------------------------------------------------------------------------
 
-def _csv(rows: list[dict[str, Any]]) -> str:
+def _csv(rows: list[dict[str, Any]], fields: list[str] | None = None) -> str:
+    """The rows as CSV text. ``fields`` is needed only where there can be no rows."""
     text = io.StringIO()
-    w = csv.DictWriter(text, fieldnames=list(rows[0]), lineterminator="\n")
+    w = csv.DictWriter(text, fieldnames=fields or list(rows[0]), lineterminator="\n")
     w.writeheader()
     w.writerows(rows)  # None is written as an empty cell
     return text.getvalue()
@@ -156,6 +161,7 @@ def build(manifest: Manifest, method: Method, name: str, lengths: Iterable[float
     hdm4_rows = hdm4.rows(manifest, merged[HOMOGENEOUS])
     hdm4.check(hdm4_rows)
     section_rows = _section_rows(method, table)
+    pass_rows = _pass_rows(table, [p.id for p in manifest.passes], _directions(manifest))
     features = json.loads((manifest.out_dir / "sections.geojson").read_text(encoding="utf-8"))["features"]
     lines = {f["properties"]["section_id"]: f["geometry"] for f in features}
     unknown = not_surveyed(method)
@@ -170,7 +176,8 @@ def build(manifest: Manifest, method: Method, name: str, lengths: Iterable[float
         "sections.geojson": _json({"type": "FeatureCollection", "features": [
             {"type": "Feature", "geometry": lines[r["section_id"]], "properties": r} for r in section_rows]}),
         **{f"segments_{key}.csv": _csv(_segment_rows(value)) for key, value in merged.items()},
-        "passes.csv": _csv(_pass_rows(table, [p.id for p in manifest.passes], _directions(manifest))),
+        "passes.csv": _csv(pass_rows),
+        "gaps.csv": _csv([r for r in pass_rows if r["status"] == segments.NOT_ASSESSABLE], list(pass_rows[0])),
         "hdm4_sections.csv": _csv(hdm4_rows), "hdm4_fields.csv": _csv(hdm4.field_list(hdm4_rows)),
         "not_surveyed.csv": _csv(unknown),
         "report.html": report.render(manifest, method, summary, record, table, merged[HOMOGENEOUS], lines, unknown),
@@ -203,6 +210,7 @@ def describe(record: dict[str, Any], folder: Path) -> str:
     lines = [f"[export] {record['consensus']}: {c['length_m'] / 1000:.2f} km in {c['sections']} sections"]
     lines += [f"  {report.STATE_NAMES[s]}: {c['shares'][s]:.1%} of the road ({c['lengths_m'][s]:.0f} m)" for s in c["shares"]]
     lines.append(f"  single judgements settled: {c['judgements_settled']} of {c['judgements']}")
+    lines.append(f"  could not be judged from the pictures: {c['judgements_not_assessable']}")
     lines += [f"  {consensus.NOTE}", f"  {folder}: {', '.join([*record['files'], RECORD])}"]
     return "\n".join(lines)
 

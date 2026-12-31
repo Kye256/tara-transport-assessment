@@ -112,6 +112,8 @@ def _about(names: dict[str, str], row: dict[str, Any]) -> str:
         if d["status"] == "present":
             count = f", {d['count']} counted" if d["count"] is not None else ""
             parts.append(f"{names[did]}: degree {d['degree']}, {d['affected_length_m']:g} m{count}, {d['confidence']} confidence{other(did, d)}")
+        elif d["status"] == "absent" and d["gap_passes"]:
+            parts.append(f"{names[did]}: not found{other(did, d)}")
     for status in (segments.QUEUED, segments.NOT_ASSESSABLE):
         held = [names[did] + other(did, d) for did, d in row["distresses"].items() if d["status"] == status]
         if held:
@@ -121,7 +123,21 @@ def _about(names: dict[str, str], row: dict[str, Any]) -> str:
 
 # --- the first section -----------------------------------------------------------------------
 
-def _coverage(record: dict[str, Any], unknown: list[dict[str, str]]) -> str:
+def _gaps(table: list[dict[str, Any]], names: dict[str, str]) -> str:
+    """How much of what was looked at could not be judged, and what most."""
+    looked = [r for r in table if r["state"] != segments.NOT_RATED]
+    held = [segments.gaps(r) for r in looked]
+    counts = {did: sum(did in g for g in held) for did in names}
+    most = sorted((did for did in names if counts[did]), key=lambda did: -counts[did])
+    if not most:
+        return ""
+    return (f"<p><b>In {sum(map(bool, held))} of {len(looked)} sections looked at, something could not be judged</b> from at least one "
+            f"drive, for example because the road was wet. Those are gaps in the survey, not sound road, and a section's class speaks "
+            f"only for what could be judged. Most often: {', '.join(f'{_e(names[d])} ({counts[d]} sections)' for d in most[:4])}. "
+            "All are in gaps.csv with the reason.</p>")
+
+
+def _coverage(record: dict[str, Any], unknown: list[dict[str, str]], gaps: str) -> str:
     c = record["coverage"]
     bar_fill = {segments.RATED: "var(--warning)", segments.NOT_RATED: "var(--none)",
                 segments.QUEUED: "repeating-linear-gradient(45deg,var(--unknown) 0 2px,var(--page) 2px 6px)"}
@@ -130,9 +146,10 @@ def _coverage(record: dict[str, Any], unknown: list[dict[str, str]]) -> str:
                     f'<span class="soft">{_km(c["lengths_m"][s])} km</span></li>' for s, share in c["shares"].items())
     never = ", ".join(_e(r["name"]) for r in unknown)
     settled = (f"<p>A section counts as waiting when even one of its distresses needs a person. Over the sections that were "
-               f"looked at, {c['judgements_settled']} of {c['judgements']} single judgements are settled.</p>")
+               f"looked at, {c['judgements_settled']} of {c['judgements']} single judgements are settled and {c['judgements_not_assessable']} "
+               f"could not be made from any drive.</p>")
     return (f'<section id="coverage"><h2>How much of the road this covers</h2><div class="bar" aria-hidden="true">{bar}</div>'
-            f'<ul class="shares">{items}</ul>{settled}'
+            f'<ul class="shares">{items}</ul>{settled}{gaps}'
             f"<p><b>Not surveyed at all, on any part of the road:</b> {never}. The reasons are under the limits below.</p></section>")
 
 
@@ -275,6 +292,9 @@ def _segments(merged: list[dict[str, Any]], table: list[dict[str, Any]], names: 
             main += f"; and {len(found) - 3} more"
         states = s["state_lengths_m"]
         unsettled = [f"{states[k]:g} m {STATE_NAMES[k].lower()}" for k in (segments.QUEUED, segments.NOT_RATED) if states[k]]
+        partly = sum(by_id[i]["length_m"] for i in s["section_ids"] if by_id[i]["state"] == segments.RATED and segments.gaps(by_id[i]))
+        if partly:
+            unsettled.append(f"{partly:g} m rated with gaps")
         nothing = "none found" if any(segments.condition_class(by_id[i]) in segments.CLASSES for i in s["section_ids"]) else "not known"
         rows.append([f"{_chainage(s['start_m'])} to {_chainage(s['end_m'])}", f"{s['length_m']:g}", main or nothing,
                      ", ".join(unsettled) or "all rated"])
@@ -312,7 +332,7 @@ def render(manifest: Manifest, method: Method, summary: dict[str, Any], record: 
     title = f"Road condition from dashcam pictures: {_e(manifest.road_name)}"
     head = (f"<h1>{title}</h1><p class=soft>{_km(record['coverage']['length_m'])} km, {_e(manifest.surface_type.replace('_', ' '))}. "
             f"Survey {_e(manifest.survey_id)}, consensus {_e(record['consensus'])}.</p>")
-    body = "".join((head, _coverage(record, unknown), _map(table, lines, names), _strip(table, names), _confidence(summary),
+    body = "".join((head, _coverage(record, unknown, _gaps(table, names)), _map(table, lines, names), _strip(table, names), _confidence(summary),
                     _segments(merged, table, names, record["homogeneous_min_length_m"]), _limits(unknown), _sources(method, record)))
     return (f'<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, '
             f'initial-scale=1"><title>{title}</title><style>{CSS}</style></head><body><main>{body}</main></body></html>\n')

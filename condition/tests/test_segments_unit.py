@@ -13,7 +13,7 @@ METHOD = load_method()
 def row(index: int, **given: dict) -> dict:
     """A rated section where everything is absent except what is given."""
     absent = {"status": "absent", "degree": 0, "extent": None, "affected_length_m": 0.0, "assessed_length_m": 100.0,
-              "count": 0, "confidence": "high", "reason": None}
+              "count": 0, "confidence": "high", "reason": None, "gap_passes": []}
     return {"section_id": f"0+{index}00", "section_index": index, "start_m": index * 100.0, "end_m": index * 100.0 + 100,
             "length_m": 100.0, "state": "rated", "image_sha256": [], "sources": {},
             "distresses": {i["id"]: {**absent, **given.get(i["id"], {})} for i in METHOD.asked}}
