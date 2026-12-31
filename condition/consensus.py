@@ -4,7 +4,8 @@ The rules are in ``consensus_rules.yaml``. Ratings are compared within one pass 
 because drives in opposite directions look at opposite lanes; each pass keeps its own value and the
 section takes the worse one. Where ratings agree the shared rating is kept; one step apart
 gives the more severe one at medium confidence; anything further, or anything missing, waits for a
-person and has no value until then. Rating files are only read. A person's decisions go to their own
+person and has no value until then. What the pictures do not show is a gap: recorded, never called
+absent, and nobody is asked. Rating files are only read. A person's decisions go to their own
 file and are applied on top. Agreement says that ratings repeat, never that they are right.
 """
 
@@ -34,6 +35,7 @@ SECTION_REASONS = ("failed_rating", "missing_rating", "thin_section", "off_line"
 DISTRESS_REASONS = ("too_few_ratings", "disagreement", "not_assessable")
 ALWAYS_WITHHELD = ("too_few_ratings", "disagreement")  # without a value there is nothing to note them beside
 QUEUED = "queued"
+GAP = "not_assessable"
 PERSON = "person"
 LEVELS = ("high", "medium", PERSON, QUEUED)
 NAME = re.compile(r"[a-zA-Z0-9_-]{1,64}")
@@ -42,10 +44,11 @@ PASSES_NOTE = ("Drives in opposite directions look at opposite lanes, so they ca
 NOTE = "Agreement shows that ratings repeat. It does not show that any rating is right."
 VALUE_KEYS = ("degree", "extent", "affected_length_m", "assessed_length_m", "count")
 CSV_FIELDS = ["section_id", "start_m", "end_m", "distress", "status", *VALUE_KEYS, "confidence", "reasons",
-              "differs_by", "taken_from_run", "taken_from_pass", "ratings", "decided_by", "decided_at"]
+              "differs_by", "taken_from_run", "taken_from_pass", "gap_passes", "ratings", "decided_by", "decided_at"]
 QUEUE_FIELDS = ["section_id", "start_m", "end_m", "distress", "passes", "reasons", "differs_by"]
 PASS_FIELDS = ["section_id", "start_m", "end_m", "pass_id", "distress", "status", *VALUE_KEYS, "confidence", "reasons",
                "differs_by", "taken_from_run", "ratings", "decided_by", "decided_at"]
+GAP_FIELDS = ["section_id", "start_m", "end_m", "pass_id", "distress", "reason", "decided_by", "decided_at"]
 
 
 class ConsensusError(ValueError):
@@ -62,6 +65,7 @@ class Rules:
     version: str
     sha256: str
     min_ratings: int
+    min_judged_share: float
     medium_max_steps: int
     withhold_section: tuple[str, ...]
     withhold_distress: tuple[str, ...]
@@ -74,12 +78,15 @@ def load_rules(path: str | Path = DEFAULT_RULES) -> Rules:
     data = yaml.safe_load(raw)
     if not isinstance(data, dict):
         raise ConsensusError(f"{path}: not a mapping")
-    for key in ("id", "version", "min_ratings", "medium_max_steps", "reasons"):
+    for key in ("id", "version", "min_ratings", "min_judged_share", "medium_max_steps", "reasons"):
         if key not in data:
             raise ConsensusError(f"{path}: {key} missing")
     for key, least in (("min_ratings", 2), ("medium_max_steps", 0)):
         if not isinstance(data[key], int) or isinstance(data[key], bool) or data[key] < least:
             raise ConsensusError(f"{path}: {key} must be a whole number of at least {least}, got {data[key]!r}")
+    share = data["min_judged_share"]
+    if not isinstance(share, (int, float)) or isinstance(share, bool) or not 0 <= share < 1:
+        raise ConsensusError(f"{path}: min_judged_share must be a number of at least 0 and below 1, got {share!r}")
     groups = {}
     for key in ("withhold_section", "withhold_distress", "note"):
         if key not in data["reasons"]:
@@ -101,7 +108,7 @@ def load_rules(path: str | Path = DEFAULT_RULES) -> Rules:
         if reason in SECTION_REASONS:
             raise ConsensusError(f"{path}: {reason} is about a whole section and cannot be in withhold_distress")
     return Rules(id=str(data["id"]), version=str(data["version"]), sha256=hashlib.sha256(raw).hexdigest(),
-                 min_ratings=data["min_ratings"], medium_max_steps=data["medium_max_steps"], **groups)
+                 min_ratings=data["min_ratings"], min_judged_share=float(share), medium_max_steps=data["medium_max_steps"], **groups)
 
 
 # --- one distress ----------------------------------------------------------------------------
@@ -144,14 +151,18 @@ def combine(rules: Rules, ratings: list[dict[str, Any]]) -> dict[str, Any]:
     A rating is a stage 5 distress row with ``run_id``, ``pass_id``, ``model`` and
     ``assessed_length_m``. With no step between them the confidence is high, up to
     ``medium_max_steps`` it is medium, and the value is the most severe rating, whole, named in
-    ``taken_from``. Otherwise the status is ``queued`` and there is no value. The order of the ratings
-    does not change the value.
+    ``taken_from``. Where too few could judge it and none of them found it, the status is ``not_assessable``
+    with the raters' reasons. Otherwise the status is ``queued``. Neither has a value. The order of the
+    ratings does not change the value.
     """
     judged = [r for r in ratings if r["status"] != "not_assessable"]
     reasons = []
     if len(judged) < len(ratings):
         reasons.append("not_assessable")
-    if len(judged) < rules.min_ratings:
+    enough = len(judged) >= rules.min_ratings and len(judged) > rules.min_judged_share * len(ratings)
+    found = any(r["status"] == "present" for r in judged)
+    gap = not enough and not found and reasons and "not_assessable" in rules.note
+    if not enough and not gap:
         reasons.append("too_few_ratings")
     steps = _steps(judged) if judged else 0
     if steps > rules.medium_max_steps:
@@ -160,6 +171,9 @@ def combine(rules: Rules, ratings: list[dict[str, Any]]) -> dict[str, Any]:
            "reasons": reasons, "taken_from": None, "differs_by": _differs_by(ratings), "ratings": list(ratings)}
     if any(reason in rules.withhold_distress for reason in reasons):
         return out
+    if gap:
+        said = dict.fromkeys(r["reason"] for r in ratings if r["status"] == GAP and r["reason"])
+        return {**out, "status": GAP, "reason": "; ".join(said)}
     # Most severe first; the run and pass ids only settle exact ties, so the choice is repeatable.
     ordered = sorted(judged, key=lambda r: (r["run_id"], r["pass_id"]))
     worst = max(ordered, key=_severity)
@@ -317,7 +331,8 @@ def _across(passes: dict[str, dict[str, Any]], ratings: list[dict[str, Any]]) ->
     judged = [passes[key] for key in sorted(passes) if passes[key]["status"] in ("present", "absent")]
     out = {"status": QUEUED, **dict.fromkeys(VALUE_KEYS), "at_m": [], "reason": None, "confidence": None, "reasons": reasons,
            "taken_from": None, "differs_by": _differs_by(ratings), "ratings": ratings,
-           "passes_differ": len({_outcome(p) for p in judged}) > 1, "passes": passes}
+           "passes_differ": len({_outcome(p) for p in judged}) > 1,
+           "gap_passes": [key for key, p in passes.items() if p["status"] == GAP], "passes": passes}
     if any(p["status"] == QUEUED for p in passes.values()):
         return out
     worst = max(judged, key=_severity) if judged else next(iter(passes.values()))
@@ -328,10 +343,13 @@ def _across(passes: dict[str, dict[str, Any]], ratings: list[dict[str, Any]]) ->
     return out
 
 
-def _level(distresses: Iterable[dict[str, Any]]) -> str:
-    """The confidence of several values together: anything queued, else anything a person decided, else the lowest."""
+def _level(distresses: Iterable[dict[str, Any]]) -> str | None:
+    """The confidence of several values together: anything queued, else anything a person decided, else the lowest.
+
+    Gaps have no confidence and are left out. None when there is nothing else.
+    """
     levels = {QUEUED if d["status"] == QUEUED else d["confidence"] for d in distresses}
-    return next(level for level in (QUEUED, PERSON, "medium", "high") if level in levels)
+    return next((level for level in (QUEUED, PERSON, "medium", "high") if level in levels), None)
 
 
 def _section_record(method: Method, rules: Rules, section: dict[str, Any], rows: dict[tuple[str, str], dict[str, Any]],
@@ -352,7 +370,8 @@ def _section_record(method: Method, rules: Rules, section: dict[str, Any], rows:
                 continue
             d = combine(rules, [r for r in ratings if r["pass_id"] == pass_id])
             if pass_id in withheld:
-                d.update(status=QUEUED, **dict.fromkeys(VALUE_KEYS), at_m=[], confidence=None, taken_from=None)
+                d.update(status=QUEUED, **dict.fromkeys(VALUE_KEYS), at_m=[], confidence=None, reason=None,
+                         taken_from=None)
             d["waited"] = d["status"] == QUEUED  # stays true once a person has decided
             decision = _latest(decisions.get(did, []), pass_id, d["waited"])
             if decision:
@@ -391,6 +410,7 @@ def _summarise(records: list[dict[str, Any]], survey: _Survey, rules: Rules, hea
     found = Counter(QUEUED if d["status"] == QUEUED else d["confidence"]
                     for r in records for d in r["distresses"].values() if _was_found(d))
     waiting = [_why(r, did, rules) for r in records for did in r["queued"]]
+    gaps = Counter(did for r in records for did, d in r["distresses"].items() for _ in d["gap_passes"])
     return {**head,
             "sections": {"on_road": len(survey.sections), "rated": len(records), "not_rated": len(not_rated),
                          **{level: levels[level] for level in LEVELS}},
@@ -398,6 +418,10 @@ def _summarise(records: list[dict[str, Any]], survey: _Survey, rules: Rules, hea
             "passes_differ": sum(d["passes_differ"] for r in records for d in r["distresses"].values()),
             "queue_length": len(waiting),
             "queue_reasons": dict(sorted(Counter(reason for reasons in waiting for reason in reasons).items())),
+            "gaps": {"judgements": sum(gaps.values()),
+                     "sections": sum(any(d["gap_passes"] for d in r["distresses"].values()) for r in records),
+                     "sections_all": sum(all(d["status"] == GAP for d in r["distresses"].values()) for r in records),
+                     "by_distress": dict(gaps.most_common())},
             "not_rated": not_rated, "note": NOTE}
 
 
@@ -415,7 +439,7 @@ def _csv_rows(record: dict[str, Any], rules: Rules) -> list[dict[str, Any]]:
                     "confidence": _cell(d["confidence"]),
                     "reasons": ";".join(dict.fromkeys(_why(record, did, rules) + d["reasons"])),
                     "differs_by": ";".join(d["differs_by"]), "taken_from_run": source.get("run_id", ""),
-                    "taken_from_pass": source.get("pass_id", ""), "ratings": len(d["ratings"]),
+                    "taken_from_pass": source.get("pass_id", ""), "gap_passes": ";".join(d["gap_passes"]), "ratings": len(d["ratings"]),
                     "decided_by": decision.get("by", ""), "decided_at": decision.get("time_utc", "")})
     return out
 
@@ -434,6 +458,19 @@ def _pass_rows(record: dict[str, Any], rules: Rules) -> list[dict[str, Any]]:
                         "reasons": ";".join(dict.fromkeys(of_pass + d["reasons"])), "differs_by": ";".join(d["differs_by"]),
                         "taken_from_run": (d["taken_from"] or {}).get("run_id", ""), "ratings": len(d["ratings"]),
                         "decided_by": decision.get("by", ""), "decided_at": decision.get("time_utc", "")})
+    return out
+
+
+def _gap_rows(record: dict[str, Any]) -> list[dict[str, Any]]:
+    """What could not be judged, by which pass, and the reason given."""
+    out = []
+    for did, distress in record["distresses"].items():
+        for pass_id in distress["gap_passes"]:
+            d = distress["passes"][pass_id]
+            decision = d.get("decision") or {}
+            out.append({"section_id": record["section_id"], "start_m": record["start_m"], "end_m": record["end_m"],
+                        "pass_id": pass_id, "distress": did, "reason": d["reason"], "decided_by": decision.get("by", ""),
+                        "decided_at": decision.get("time_utc", "")})
     return out
 
 
@@ -492,6 +529,7 @@ def _build(source: Path, target: Path, method: Method, rules: Rules, run_ids: li
     rows_out = [row for r in records for row in _csv_rows(r, rules)]
     _write_csv(target / "consensus.csv", CSV_FIELDS, [{key: row[key] for key in CSV_FIELDS} for row in rows_out])
     _write_csv(target / "passes.csv", PASS_FIELDS, [row for r in records for row in _pass_rows(r, rules)])
+    _write_csv(target / "gaps.csv", GAP_FIELDS, [row for r in records for row in _gap_rows(r)])
     _write_csv(target / "queue.csv", QUEUE_FIELDS,
                [{key: row[key] for key in QUEUE_FIELDS} for row in rows_out if row["status"] == QUEUED])
     summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
@@ -502,8 +540,8 @@ def build(manifest: Manifest, method: Method, rules: Rules, run_ids: list[str], 
           out_dir: str | Path | None = None) -> dict[str, Any]:
     """Combine collected runs into ``consensus/<name>/`` (or ``out_dir``) and return the summary.
 
-    Writes ``consensus.jsonl``, ``consensus.csv``, ``passes.csv``, ``queue.csv`` and ``summary.json``; the ratings
-    are only read. Decisions already recorded under this name are applied. Raises ConsensusError,
+    Writes ``consensus.jsonl``, ``consensus.csv``, ``passes.csv``, ``gaps.csv``, ``queue.csv`` and
+    ``summary.json``; the ratings are only read. Decisions already recorded under this name are applied. Raises ConsensusError,
     writing nothing, when the runs cannot be combined (see the stage 9 brief).
     """
     target = folder(manifest.out_dir, name)
@@ -519,6 +557,8 @@ def load(out_dir: str | Path, name: str) -> tuple[dict[str, Any], list[dict[str,
     records = _read_jsonl(base / "consensus.jsonl")
     if any("pass_image_sha256" not in r for r in records):
         raise ConsensusError(f"{name} was made before each pass kept its own value; build it again under another name")
+    if any("gap_passes" not in d for r in records for d in r["distresses"].values()):
+        raise ConsensusError(f"{name} was made before gaps were recorded; build it again under another name")
     return json.loads((base / "summary.json").read_text(encoding="utf-8")), records
 
 
@@ -650,7 +690,9 @@ def _shares(counts: dict[str, int], total: int) -> str:
 
 def describe(summary: dict[str, Any]) -> str:
     """The summary as printed: confidence shares, the queue, why it waits, and what agreement means."""
-    s, found = summary["sections"], summary["found"]
+    s, found, gaps = summary["sections"], summary["found"], summary["gaps"]
+    most = ", ".join(f"{did} {n}" for did, n in list(gaps["by_distress"].items())[:5]) or "none"
+    nothing = f"; in {gaps['sections_all']} of them nothing at all" if gaps["sections_all"] else ""
     why = ", ".join(f"{k} {v}" for k, v in summary["queue_reasons"].items()) or "nothing waits"
     runs = ", ".join(f"{r['run_id']} ({r['model']})" for r in summary["runs"])
     return "\n".join([
@@ -659,6 +701,8 @@ def describe(summary: dict[str, Any]) -> str:
         f"[consensus] judgements where a rating found something: {found['judgements']}. By confidence: "
         f"{_shares(found, found['judgements'])}",
         f"[consensus] queue: {summary['queue_length']} judgements in {s[QUEUED]} sections wait for a person ({why})",
+        f"[consensus] gaps: {gaps['judgements']} judgements of one drive in {gaps['sections']} sections could not be judged from the "
+        f"pictures{nothing}. They are listed in gaps.csv and nobody is asked about them. Most: {most}",
         f"[consensus] the drives settled on different values for {summary['passes_differ']} judgements. {PASSES_NOTE}",
         f"[consensus] {summary['note']}"])
 
