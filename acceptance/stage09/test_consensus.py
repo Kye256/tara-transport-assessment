@@ -67,9 +67,7 @@ CASES = [
     ("two extents apart", [seen(3, 1), seen(3, 3, run="b")], "queued", None, None, None, ["disagreement"]),
     ("spread is over all ratings, not neighbours", [seen(2, 2), seen(3, 2, run="b"), seen(4, 2, run="c")],
      "queued", None, None, None, ["disagreement"]),
-    ("one could not tell", [vote(), vote(), vote("not_assessable", run="b")], "queued", None, None, None, ["not_assessable"]),
-    ("none could tell", [vote("not_assessable"), vote("not_assessable", run="b")], "queued", None, None, None,
-     ["not_assessable", "too_few_ratings"]),
+    ("one could not tell", [vote(), vote(), vote("not_assessable", run="b")], "absent", 0, None, "high", ["not_assessable"]),   # since stage 18
     ("one rating alone", [seen(3, 2)], "queued", None, None, None, ["too_few_ratings"]),
     ("no rating", [], "queued", None, None, None, ["too_few_ratings"]),
 ]
@@ -135,14 +133,16 @@ def test_a_disagreement_or_a_single_rating_cannot_be_waved_through(reason, tmp_p
 
 def test_the_rules_file_decides_what_not_assessable_does(tmp_path):
     data = yaml.safe_load(consensus.DEFAULT_RULES.read_text())
-    data["reasons"]["withhold_distress"].remove("not_assessable")
-    data["reasons"]["note"].append("not_assessable")
+    ratings = [vote(), vote(run="b"), vote("not_assessable", run="c")]
+    noted = consensus.combine(RULES, ratings)
+    assert (noted["status"], noted["confidence"], noted["reasons"]) == ("absent", "high", ["not_assessable"])
+    data["reasons"]["note"].remove("not_assessable")
+    data["reasons"]["withhold_distress"].append("not_assessable")
     path = tmp_path / "rules.yaml"
     path.write_text(yaml.safe_dump(data))
     rules = consensus.load_rules(path)
-    noted = consensus.combine(rules, [vote(), vote(run="b"), vote("not_assessable", run="c")])
-    assert (noted["status"], noted["confidence"], noted["reasons"]) == ("absent", "high", ["not_assessable"])
-    assert consensus.combine(rules, [vote(), vote("not_assessable", run="b")])["status"] == "queued"   # one is left
+    held = consensus.combine(rules, ratings)
+    assert (held["status"], held["degree"], held["reasons"]) == ("queued", None, ["not_assessable"])
 
 
 # --- from rating files to a consensus ----------------------------------------------------------
@@ -306,10 +306,10 @@ def test_a_name_belongs_to_its_runs(tmp_path, capsys):
 
 @pytest.fixture
 def doubtful(tmp_path) -> Path:
-    """Section 0+200 has potholes in run a only, and run b could not judge bleeding there."""
+    """Section 0+200 has potholes and bleeding in run a only; run b could not judge bleeding there."""
     h.survey(tmp_path)
     pot = {"potholes": h.present(3, 2, count=2)}
-    h.rate(tmp_path, "a", {("out", 2): pot, ("back", 2): pot}, comment="<b>two</b> potholes")
+    h.rate(tmp_path, "a", {("out", 2): {**pot, "bleeding": h.present(2, 2)}, ("back", 2): pot}, comment="<b>two</b> potholes")
     h.rate(tmp_path, "b", {("out", 2): {"bleeding": h.cannot_tell("sun <glare>")}})
     assert make(tmp_path) == 0
     return tmp_path

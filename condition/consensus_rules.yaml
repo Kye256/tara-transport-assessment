@@ -7,7 +7,7 @@
 # may be tuned on calibration data only.
 
 id: consensus
-version: "0.2"
+version: "0.3"
 
 # Since 0.2 ratings are compared within one pass (one drive along the road), and each pass keeps its own
 # value. Two passes in opposite directions look at opposite lanes: they can differ and both be right,
@@ -15,6 +15,10 @@ version: "0.2"
 
 # Fewer usable ratings of a pass than this give no value. One rating alone has nothing to agree with.
 min_ratings: 2
+
+# Since 0.3 more than this share of a pass's ratings must also have been able to judge the distress. Two raters
+# that saw nothing do not speak for four that could not tell. A setting by judgement, not from a source.
+min_judged_share: 0.5
 
 # Ratings are compared in steps: the spread of degree (absent counts as 0) or, among the ratings that
 # found the distress, the spread of extent, whichever is larger. No step is high confidence; up to this
@@ -32,8 +36,10 @@ reasons:
     - thin_section      # a pass has too few usable frames here (stage 4)
     - off_line          # a pass's GPS sits off the reference line here (stage 3)
   withhold_distress:
-    - too_few_ratings   # fewer than min_ratings could judge it
+    - too_few_ratings   # not enough could judge it, and one of them found it
     - disagreement      # more than medium_max_steps apart
-    - not_assessable    # at least one rating could not judge it
   note:
+    # At least one rating could not judge it. Since 0.3, when not enough could judge it and none of them found
+    # it, that is a gap in the survey: recorded as not assessable, never as absent, and nobody is asked.
+    - not_assessable
     - pass_not_covered  # a pass has no usable frame here at all, so it could not vote
