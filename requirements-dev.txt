@@ -1,2 +1,4 @@
 # Development and test tools
 pytest==9.2.0
+playwright==1.66.1  # drives the installed Google Chrome; no browser download needed
+pypdf==7.4.2

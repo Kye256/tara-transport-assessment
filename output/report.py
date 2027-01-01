@@ -3,6 +3,7 @@ TARA Report Generation
 Generates markdown and PDF reports from road appraisal results.
 """
 
+import base64
 import io
 import re
 from datetime import datetime
@@ -79,8 +80,8 @@ def generate_report_markdown(
     # Equity Assessment
     sections.append(_section_equity_assessment(equity_results, population_data))
 
-    # Road Condition (if dashcam data available)
-    if condition_data and (condition_data.get("found") or condition_data.get("source") == "video_pipeline"):
+    # Road Condition (surveyed or entered by hand)
+    if condition_data and (condition_data.get("found") or condition_data.get("source")):
         sections.append(_section_road_condition(condition_data))
 
     # Risk Assessment
@@ -214,11 +215,12 @@ def generate_report_pdf(
     _pdf_equity_assessment(pdf, equity_results, equity_narrative)
 
     # Road Condition
-    if condition_data and (condition_data.get("found") or condition_data.get("source") == "video_pipeline"):
+    if condition_data and (condition_data.get("found") or condition_data.get("source")):
         pdf.add_page()
         _pdf_section_header(pdf, f"{next(number)}. Road Condition")
         _pdf_road_condition(pdf, condition_data, condition_narrative)
-        _pdf_embed_dashcam_images(pdf, video_data)
+        if condition_data.get("source") == "video_pipeline":
+            _pdf_embed_dashcam_images(pdf, video_data)
 
     # Risk & Recommendation
     pdf.add_page()
@@ -462,7 +464,7 @@ def _section_sensitivity_analysis(sensitivity_results) -> str:
         lines.append("| Scenario | NPV | BCR | Viable |")
         lines.append("|----------|-----|-----|--------|")
         base = sensitivity_results.get("base_case", {})
-        lines.append(f"| Base Case | ${base.get('npv', 0):,.0f} | {base.get('bcr', 0):.2f} | Yes |")
+        lines.append(f"| Base Case | ${base.get('npv', 0):,.0f} | {base.get('bcr', 0):.2f} | {'Yes' if base.get('npv', 0) > 0 else 'No'} |")
         for name, s in scenarios.items():
             if "error" not in s:
                 viable = "Yes" if s.get("viable") else "No"
@@ -498,12 +500,19 @@ def _section_equity_assessment(equity_results, population_data=None) -> str:
     return "\n".join(lines)
 
 
+def _condition_source(condition_data: dict) -> str:
+    """Where the road condition came from."""
+    sources = {"video_pipeline": "Dashcam survey", "manual": "Entered by hand"}
+    return sources.get(condition_data.get("source"), "Not recorded")
+
+
 def _section_road_condition(condition_data) -> str:
     lines = ["## Road Condition Assessment", ""]
     lines.append(f"**Overall Condition: {condition_data.get('overall_condition', 'N/A')}/100**")
     lines.append("")
     lines.append("| Metric | Value |")
     lines.append("|--------|-------|")
+    lines.append(f"| Source | {_condition_source(condition_data)} |")
 
     surface = condition_data.get("surface_type", "N/A")
     if isinstance(surface, str):
@@ -560,7 +569,7 @@ def _section_risk_assessment(cba_results, sensitivity_results) -> str:
     if sensitivity_results:
         summary = sensitivity_results.get("summary", {})
         if not summary.get("viable_under_all_scenarios"):
-            risks.append("- **Economic risk:** Project becomes non-viable under some scenarios")
+            risks.append(f"- **Economic risk:** {summary.get('risk_assessment', 'Not assessed')}")
         most_sensitive = summary.get("most_sensitive_variable", "")
         if most_sensitive:
             risks.append(f"- **Parameter risk:** Results most sensitive to {most_sensitive.replace('_', ' ')}")
@@ -624,7 +633,7 @@ def _section_recommendation(cba_results, sensitivity_results, equity_results) ->
         lines.append("1. Commission detailed traffic count survey")
         lines.append("2. Conduct preliminary engineering design and costing")
         lines.append("3. Perform detailed feasibility study with HDM-4 modelling")
-        lines.append("4. Submit to UNRA for project pipeline consideration")
+        lines.append("4. Submit to the Ministry of Works and Transport for the project pipeline")
     else:
         lines.append("*Insufficient data for recommendation. Complete the economic analysis first.*")
 
@@ -925,7 +934,8 @@ def _pdf_sensitivity_analysis(pdf, sensitivity_results):
         widths = [55, 50]
         _pdf_table_row(pdf, ["Variable", "Switching Value"], widths, bold=True)
         for var, val in sv.items():
-            _pdf_table_row(pdf, [var.replace("_", " ").title(), f"{val:+.0%}"], widths)
+            _pdf_table_row(pdf, [var.replace("_", " ").title(),
+                                 f"{val:+.1%} absolute" if var == "traffic_growth" else f"{val:+.0%}"], widths)
 
     pdf.cell(0, 5, "", ln=True)
     _pdf_paragraph(pdf, f"Risk: {summary.get('risk_assessment', 'N/A')}")
@@ -972,6 +982,7 @@ def _pdf_equity_assessment(pdf, equity_results, equity_narrative: str = ""):
 def _pdf_road_condition(pdf, condition_data, condition_narrative: str = ""):
     widths = [45, 55]
     _pdf_table_row(pdf, ["Metric", "Value"], widths, bold=True)
+    _pdf_table_row(pdf, ["Source", _condition_source(condition_data)], widths)
     _pdf_table_row(pdf, ["Overall Condition", f"{condition_data.get('overall_condition', 'N/A')}/100"], widths)
 
     surface = condition_data.get("surface_type", "N/A")
@@ -1025,62 +1036,22 @@ def _pdf_road_condition(pdf, condition_data, condition_narrative: str = ""):
 
 
 def _pdf_embed_dashcam_images(pdf, video_data: Optional[dict] = None):
-    """Embed representative dashcam frames into the PDF."""
-    import os
-    import glob as globmod
-
-    if not video_data or not video_data.get("metadata"):
-        return
-
-    # Try to find frames in /tmp/tara_frames/ or the dataset cache
-    frame_dirs = ["/tmp/tara_frames"]
-    dataset_name = video_data.get("metadata", {}).get("dataset_name", "")
-    if dataset_name:
-        base = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                            "data", "videos", dataset_name)
-        frame_dirs.append(os.path.join(base, "cache", "frames"))
-        frame_dirs.append(os.path.join(base, "frames"))
-
-    frame_files = []
-    for d in frame_dirs:
-        if os.path.isdir(d):
-            found = sorted(globmod.glob(os.path.join(d, "frame_*.jpg")))
-            if found:
-                frame_files = found
-                break
-
-    if not frame_files:
-        return
-
-    # Pick representative frames at 25%, 50%, 75%
-    n = len(frame_files)
-    indices = [n // 4, n // 2, 3 * n // 4]
-    indices = [i for i in indices if 0 <= i < n]
-    # Deduplicate
-    seen = set()
-    unique_indices = []
-    for i in indices:
-        if i not in seen:
-            seen.add(i)
-            unique_indices.append(i)
-
-    if not unique_indices:
+    """Embed up to three frames from this survey, each labelled with its section."""
+    features = ((video_data or {}).get("geojson") or {}).get("features", [])
+    pictured = [(number, f["properties"]["representative_image"]) for number, f in enumerate(features, 1)
+                if f.get("properties", {}).get("representative_image")]
+    if not pictured:
         return
 
     pdf.add_page()
     _pdf_section_header(pdf, "Dashcam Imagery")
-
-    for idx in unique_indices:
-        frame_path = frame_files[idx]
-        if os.path.exists(frame_path):
-            try:
-                pdf.image(frame_path, x=15, w=180)
-                pdf.set_font("Helvetica", "I", 8)
-                frame_label = os.path.basename(frame_path).replace(".jpg", "").replace("_", " ").title()
-                pdf.cell(0, 5, f"  {frame_label} (sample from corridor)", ln=True)
-                pdf.cell(0, 5, "", ln=True)
-            except Exception:
-                continue
+    n = len(pictured)
+    for index in sorted({n // 4, n // 2, 3 * n // 4}):
+        number, image = pictured[index]
+        pdf.image(io.BytesIO(base64.b64decode(image)), x=15, w=180)
+        pdf.set_font("Helvetica", "I", 8)
+        pdf.cell(0, 5, f"  Section {number}", ln=True)
+        pdf.cell(0, 5, "", ln=True)
 
 
 def _pdf_risk_recommendation(pdf, cba_results, sensitivity_results, equity_results):
@@ -1107,4 +1078,4 @@ def _pdf_risk_recommendation(pdf, cba_results, sensitivity_results, equity_resul
                 f"positive social impact based on accessibility and facility access indicators.")
 
     _pdf_paragraph(pdf, "Next steps: (1) Commission traffic survey, (2) Detailed engineering design, "
-                        "(3) HDM-4 feasibility study, (4) Submit to UNRA pipeline.")
+                        "(3) HDM-4 feasibility study, (4) Submit to the Ministry of Works and Transport.")
