@@ -10,13 +10,16 @@ from typing import Any
 from skills.osm_lookup import search_road, get_road_summary
 from skills.osm_facilities import find_facilities, get_facilities_summary, calculate_distances_to_road
 from output.maps import create_road_map
-from engine.traffic import forecast_traffic
+from engine.traffic import describe_congestion, forecast_traffic
 from engine.cba import run_cba
+from engine.inputs import ROUGH_IRI
 from engine.sensitivity import run_sensitivity_analysis
 from engine.equity import calculate_equity_score, get_equity_summary
 from output.report import generate_report_markdown, generate_report_pdf, get_report_summary
 from config.parameters import (
+    ANALYSIS_PERIOD,
     CONSTRUCTION_COST_BENCHMARKS,
+    DEFAULT_VEHICLE_SPLIT,
     ROAD_CAPACITY,
     IRI_BENCHMARKS,
     DEFAULT_CONSTRUCTION_YEARS,
@@ -130,6 +133,11 @@ TOOL_DEFINITIONS = [
                     "description": "Number of construction years (default: 3)",
                     "default": 3,
                 },
+                "analysis_period": {
+                    "type": "integer",
+                    "description": f"Years of use counted after construction (default: {ANALYSIS_PERIOD})",
+                    "default": ANALYSIS_PERIOD,
+                },
                 "road_type": {
                     "type": "string",
                     "description": "Road type for capacity check: single_lane_gravel, two_lane_gravel, two_lane_paved, dual_carriageway",
@@ -169,6 +177,11 @@ TOOL_DEFINITIONS = [
                     "type": "integer",
                     "description": "Construction period in years (default: 3)",
                     "default": 3,
+                },
+                "analysis_period": {
+                    "type": "integer",
+                    "description": f"Years of use counted after construction (default: {ANALYSIS_PERIOD})",
+                    "default": ANALYSIS_PERIOD,
                 },
                 "discount_rate": {
                     "type": "number",
@@ -210,6 +223,11 @@ TOOL_DEFINITIONS = [
                     "type": "integer",
                     "description": "Construction period in years (default: 3)",
                     "default": 3,
+                },
+                "analysis_period": {
+                    "type": "integer",
+                    "description": f"Years of use counted after construction (default: {ANALYSIS_PERIOD})",
+                    "default": ANALYSIS_PERIOD,
                 },
                 "discount_rate": {
                     "type": "number",
@@ -396,7 +414,22 @@ def _assumed(tool_input: dict, growth_rate: float, *, discounted: bool = True) -
         used.append("no big repair of the old road if nothing is built")
     if tool_input.get("construction_years") is None:
         used.append(f"construction period {DEFAULT_CONSTRUCTION_YEARS} years")
+    if tool_input.get("analysis_period") is None:
+        used.append(f"analysis period {ANALYSIS_PERIOD} years")
     return f"\n  Not given, so assumed: {'; '.join(used)}" if used else ""
+
+
+def _fixed_here() -> str:
+    """One line naming the standard values that the chat tools always use, because they take no input for them."""
+    mix = ", ".join(f"{name.replace('_', ' ')} {share:.0%}" for name, share in DEFAULT_VEHICLE_SPLIT.items())
+    return (f"\n  Standard values always used in this chat: vehicle mix ({mix}) and the operating costs of a road "
+            f"with an IRI of {ROUGH_IRI:g} m/km. A surveyed vehicle mix or road condition can be entered only in the app's form")
+
+
+def _congestion(forecast: dict) -> str:
+    """One line on the traffic filling the road, or nothing."""
+    said = describe_congestion(forecast)
+    return f"\n  Tell the user: {said}" if said else ""
 
 
 def _exec_search_road(tool_input: dict) -> dict:
@@ -496,6 +529,7 @@ def _exec_forecast_traffic(tool_input: dict) -> dict:
         growth_rate=tool_input.get("growth_rate"),
         road_length_km=tool_input["road_length_km"],
         construction_years=tool_input.get("construction_years", DEFAULT_CONSTRUCTION_YEARS),
+        analysis_period=tool_input.get("analysis_period", ANALYSIS_PERIOD),
         road_type=tool_input.get("road_type", "two_lane_paved"),
     )
 
@@ -506,7 +540,7 @@ def _exec_forecast_traffic(tool_input: dict) -> dict:
             f"Traffic forecast: Base ADT={result['base_adt']}, "
             f"Final year ADT={result['summary']['final_year_adt']}, "
             f"Growth={result['growth_rate']:.1%}, "
-            f"Capacity warnings: {result['summary']['years_with_capacity_issues']}"
+            f"Capacity warnings: {result['summary']['years_with_capacity_issues']}{_congestion(result)}"
             f"{_assumed(tool_input, result['growth_rate'], discounted=False)}"
         ),
         "_full_result": result,
@@ -520,6 +554,7 @@ def _exec_run_cba(tool_input: dict) -> dict:
         base_adt=tool_input["base_adt"],
         growth_rate=tool_input.get("growth_rate"),
         construction_years=tool_input.get("construction_years", DEFAULT_CONSTRUCTION_YEARS),
+        analysis_period=tool_input.get("analysis_period", ANALYSIS_PERIOD),
         discount_rate=tool_input.get("discount_rate", EOCK),
         maintenance_without=_old_road_upkeep(tool_input),
     )
@@ -535,7 +570,8 @@ def _exec_run_cba(tool_input: dict) -> dict:
             f"  FYRR: {result['summary']['fyrr_pct']}%\n"
             f"  NPV/km: ${result['npv_per_km']:,.0f}\n"
             f"  Recommendation: {result['summary']['recommendation']}"
-            f"{_assumed(tool_input, result['traffic_forecast']['growth_rate'])}"
+            f"{_assumed(tool_input, result['traffic_forecast']['growth_rate'])}{_fixed_here()}"
+            f"{_congestion(result['traffic_forecast'])}"
         ),
         "_full_result": result,
     }
@@ -548,6 +584,7 @@ def _exec_run_sensitivity(tool_input: dict) -> dict:
         "base_adt": tool_input["base_adt"],
         "growth_rate": tool_input.get("growth_rate"),
         "construction_years": tool_input.get("construction_years", DEFAULT_CONSTRUCTION_YEARS),
+        "analysis_period": tool_input.get("analysis_period", ANALYSIS_PERIOD),
         "discount_rate": tool_input.get("discount_rate", EOCK),
         "maintenance_without": _old_road_upkeep(tool_input),
     }
@@ -564,7 +601,7 @@ def _exec_run_sensitivity(tool_input: dict) -> dict:
             f"  Viable under all scenarios: {result['summary']['viable_under_all_scenarios']}\n"
             f"  Risk: {result['summary']['risk_assessment']}\n"
             f"  Switching values: {json.dumps(result['switching_values'], indent=2)}"
-            f"{_assumed(tool_input, GDP_GROWTH_RATE * TRAFFIC_GDP_ELASTICITY)}"
+            f"{_assumed(tool_input, GDP_GROWTH_RATE * TRAFFIC_GDP_ELASTICITY)}{_fixed_here()}"
         ),
     }
 
@@ -572,12 +609,15 @@ def _exec_run_sensitivity(tool_input: dict) -> dict:
 def _exec_create_map(tool_input: dict) -> dict:
     road_data = tool_input["road_data"]
     facilities_data = tool_input.get("facilities_data")
+    if not any(segment.get("coordinates") for segment in road_data.get("segments", [])):
+        raise ValueError("no map was made: the road has no coordinates. Search for the road first.")
 
+    shown = sum(len(items) for items in (facilities_data or {}).get("facilities", {}).values())
     road_map = create_road_map(road_data, facilities_data)
 
     return {
-        "result": {"map_created": True},
-        "summary": "Interactive map created showing road alignment and facilities.",
+        "result": {"map_created": True, "facilities_shown": shown},
+        "summary": f"Interactive map created showing the road and {shown} facilities.",
         "map": road_map,
     }
 
@@ -774,6 +814,7 @@ def _truncate_cba(data: dict) -> dict:
         "fyrr": data["fyrr"],
         "npv_per_km": data["npv_per_km"],
         "discount_rate": data["discount_rate"],
+        "analysis_period": data["traffic_forecast"]["analysis_period"],
         "old_road_upkeep": data["old_road_upkeep"],
         "economic_construction_cost": data["economic_construction_cost"],
         "pv_benefits": data["pv_benefits"],

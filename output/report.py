@@ -22,6 +22,7 @@ from output.charts import (
 
 from config.parameters import EOCK
 from engine.inputs import describe_old_road_upkeep
+from engine.traffic import describe_congestion
 
 
 def generate_report_markdown(
@@ -336,6 +337,9 @@ def _section_executive_summary(road_data, cba_results, sensitivity_results, equi
         if s.get("recommendation"):
             lines.append(f"")
             lines.append(f"*{s['recommendation']}*")
+        congestion = describe_congestion(cba_results["traffic_forecast"])
+        if congestion:
+            lines.extend(["", congestion])
     else:
         lines.append("*CBA results not available.*")
 
@@ -581,8 +585,9 @@ def _section_risk_assessment(cba_results, sensitivity_results) -> str:
             risks.append("- **Marginal returns:** BCR below 1.5 suggests limited economic headroom")
 
         tf = cba_results.get("traffic_forecast", {})
-        if tf.get("capacity_warnings"):
-            risks.append("- **Capacity risk:** Road may face capacity constraints during analysis period")
+        congestion = describe_congestion(tf) if tf else None
+        if congestion:
+            risks.append(f"- **Capacity risk:** {congestion}")
 
     if not risks:
         risks.append("- No significant risks identified")
@@ -724,6 +729,9 @@ def _pdf_executive_summary(pdf, road_data, cba_results, sensitivity_results, equ
         pdf.set_font("Helvetica", "", 10)
         if s.get("recommendation"):
             _pdf_paragraph(pdf, s["recommendation"])
+        congestion = describe_congestion(cba_results["traffic_forecast"])
+        if congestion:
+            _pdf_paragraph(pdf, congestion)
 
 
 def _pdf_road_description(pdf, road_data, condition_data=None, video_data=None, cba_results=None):
@@ -1063,6 +1071,9 @@ def _pdf_risk_recommendation(pdf, cba_results, sensitivity_results, equity_resul
         _pdf_paragraph(pdf, f"Risk: {summary.get('risk_assessment', 'N/A')}")
 
     if cba_results:
+        congestion = describe_congestion(cba_results["traffic_forecast"])
+        if congestion:
+            _pdf_paragraph(pdf, f"Capacity risk: {congestion}")
         s = cba_results.get("summary", {})
         viable = s.get("economically_viable", False)
 

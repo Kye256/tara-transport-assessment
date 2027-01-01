@@ -7,6 +7,7 @@ import plotly.graph_objects as go
 import pytest
 
 from agent.tools import execute_tool
+from engine.traffic import describe_congestion
 from output import charts, report
 from output.report import generate_report_markdown, generate_report_pdf
 
@@ -185,3 +186,16 @@ def test_photos_are_this_surveys_own(monkeypatch):
 def test_a_road_name_with_unusual_letters_still_makes_a_pdf(cba):
     road = {"found": True, "name": "St Mary\u2019s \u2013 \u014bora road", "total_length_km": 10, "attributes": {}}
     assert generate_report_pdf(road_data=road, cba_results=cba).startswith(b"%PDF")
+
+
+def test_a_full_road_is_said_up_front_and_beside_the_risk(text, sensitivity):
+    busy = execute_tool("run_cba", BASE | {"base_adt": 6000})["_full_result"]
+    said = describe_congestion(busy["traffic_forecast"])
+    found = text(cba_results=busy, sensitivity_results=sensitivity)
+    assert found.count(said) == 2
+    assert found.index(said) < found.index("Traffic Analysis", found.index(said))
+
+
+def test_a_quiet_road_has_no_congestion_warning(text, sensitivity):
+    quiet = execute_tool("run_cba", BASE | {"base_adt": 500})["_full_result"]
+    assert "Traffic passes" not in text(cba_results=quiet, sensitivity_results=sensitivity)

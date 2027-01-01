@@ -4,7 +4,7 @@ import pytest
 
 from config.parameters import ACCIDENT_RATES, VEHICLE_CLASSES, VOC_RATES, VOT_RATES
 from engine.cba import _get_recommendation, calculate_eirr, calculate_npv, financial_to_economic, run_cba
-from engine.traffic import calculate_generalised_cost_change, forecast_traffic
+from engine.traffic import calculate_generalised_cost_change, describe_congestion, forecast_traffic
 
 SPLIT = {"Cars": 0.5, "Buses_LGV": 0.2, "HGV": 0.2, "Semi_Trailers": 0.1}
 
@@ -166,3 +166,21 @@ def test_a_year_without_spending_is_allowed() -> None:
 def test_the_verdict_agrees_with_the_words_when_the_return_is_below_the_rate() -> None:
     assert run_cba(**ROAD)["summary"]["recommendation"] == _get_recommendation(
         *(run_cba(**ROAD)[k] for k in ("npv", "eirr", "bcr", "discount_rate")))
+
+
+def test_congestion_names_the_year_and_the_peak():
+    forecast = forecast_traffic(base_adt=6000, growth_rate=0.035, road_length_km=10, base_year=2026)
+    first = next(y for y in forecast["yearly"] if y["total_adt"] > 8000)
+    said = describe_congestion(forecast)
+    assert f"8,000 vehicles a day in {first['calendar_year']}" in said
+    assert f"{forecast['yearly'][-1]['vc_ratio']:.1f} times" in said
+
+
+def test_a_road_nearing_capacity_is_not_called_full():
+    forecast = forecast_traffic(base_adt=7000, growth_rate=0.0, road_length_km=10, generated_traffic_pct=0.0)
+    assert "88% of the road's capacity" in describe_congestion(forecast)
+    assert "passes" not in describe_congestion(forecast)
+
+
+def test_a_quiet_road_has_nothing_to_say_about_congestion():
+    assert describe_congestion(forecast_traffic(base_adt=500, road_length_km=10)) is None

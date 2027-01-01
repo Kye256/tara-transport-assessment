@@ -8,6 +8,7 @@ from config.parameters import (
     ANALYSIS_PERIOD,
     BASE_YEAR,
     DEFAULT_TRAFFIC_GROWTH_RATE,
+    DEFAULT_VEHICLE_SPLIT,
     GDP_GROWTH_RATE,
     TRAFFIC_GDP_ELASTICITY,
     PRICE_ELASTICITY_DEMAND,
@@ -65,12 +66,7 @@ def forecast_traffic(
 
     # Default vehicle split (Uganda typical)
     if vehicle_split is None:
-        vehicle_split = {
-            "Cars": 0.45,
-            "Buses_LGV": 0.25,
-            "HGV": 0.20,
-            "Semi_Trailers": 0.10,
-        }
+        vehicle_split = dict(DEFAULT_VEHICLE_SPLIT)
 
     require_number("base_adt", base_adt, at_least=0)
     require_number("growth_rate", growth_rate, above=-1)
@@ -206,3 +202,27 @@ def calculate_generalised_cost_change(
         return 0.0
 
     return (total_with - total_without) / total_without
+
+
+def describe_congestion(forecast: dict) -> Optional[str]:
+    """
+    Say when the forecast traffic fills the road, or None while it stays under 80 % of capacity.
+
+    Args:
+        forecast: Output from forecast_traffic()
+
+    Returns:
+        Plain sentences for a result screen or a report.
+    """
+    warnings = forecast["capacity_warnings"]
+    if not warnings:
+        return None
+    peak = max(warnings, key=lambda w: w["adt"])
+    full = [w for w in warnings if w["warning"] == "congested"]
+    if not full:
+        return f"Traffic reaches {peak['vc_ratio']:.0%} of the road's capacity by {peak['year']}."
+    return (
+        f"Traffic passes the road's capacity of {forecast['capacity']:,} vehicles a day in {full[0]['year']} "
+        f"and reaches {peak['vc_ratio']:.1f} times that by {peak['year']}. The benefits do not allow for the "
+        "slower traffic this would bring, so check a wider road or a shorter period."
+    )
