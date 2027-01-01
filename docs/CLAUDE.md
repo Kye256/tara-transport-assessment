@@ -49,6 +49,6 @@ Kasangati-Matugga road, Wakiso District, Uganda (part of Kira-Kasangati-Matugga 
 - Docstrings on all public functions
 - Config values in config/parameters.py, not hardcoded
 - All costs in USD, distances in km
-- Economic parameters: EOCK 12%, FEP 7.5%, NTP 1%
+- Economic parameters: EOCK 11%, FEP 7.25%, NTP 1%
 - Python venv: `venv/bin/python` (create with `python3 -m venv venv && venv/bin/pip install -r requirements.txt`)
 - Run with: `venv/bin/python app.py` (port 8050)

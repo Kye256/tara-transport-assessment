@@ -73,7 +73,7 @@ Follow this 8-step process for every road appraisal:
 
 ## Uganda Context
 - Currency: USD (international analysis standard, with UGX references where helpful)
-- Discount rate: 12% (Economic Opportunity Cost of Capital, per MoFPED)
+- Discount rate: 11% (Economic Opportunity Cost of Capital, national parameter)
 - Typical traffic growth: 3.5% (GDP-linked)
 - Road authority: UNRA (Uganda National Roads Authority)
 - Key reference: HDM-4 model calibrated for Uganda

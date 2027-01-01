@@ -15,7 +15,7 @@ The economic benefit = the *difference* between these two scenarios.
 - Analysis period (default: 20 years from first year of operation)
 - Construction period (e.g., 2-3 years)
 - Base year (year of traffic count / cost estimates)
-- Discount rate (EOCK — default 12% for Uganda)
+- Discount rate (EOCK — default 11% for Uganda)
 
 ---
 
@@ -229,15 +229,15 @@ Financial prices include taxes, duties, and market distortions. Economic prices 
 ### 4.1 Conversion Factors
 
 From Highway-1 model:
-- **Foreign Exchange Premium (FEP):** 7.5%
-- **Standard Conversion Factor (SCF):** 1 / (1 + FEP) = 1 / 1.075 = 0.930
+- **Foreign Exchange Premium (FEP):** 7.25% (7.5% until January 2027)
+- **Standard Conversion Factor (SCF):** 1 / (1 + FEP) = 1 / 1.0725 = 0.932
 - **Premium on Non-tradable Outlays (NTP):** 1%
 - **Shadow wage rate factor:** Typically 0.6-0.8 of market wage for unskilled labour in Uganda
 
 ### 4.2 Applying Conversion Factors
 
 For each cost item, classify as:
-- **Tradable:** Apply SCF (0.930) — e.g., bitumen, equipment, imported materials
+- **Tradable:** Apply SCF (0.932) — e.g., bitumen, equipment, imported materials
 - **Non-tradable:** Apply (1 + NTP) = 1.01 — e.g., local services
 - **Labour (unskilled):** Apply shadow wage factor — e.g., 0.7
 - **Labour (skilled):** Market wage (factor = 1.0)
@@ -247,12 +247,12 @@ For each cost item, classify as:
 ```
 Financial cost: USD 367.25M
 Breakdown:
-  - Imported materials (40%): 367.25 × 0.40 × 0.930 = 136.62M
+  - Imported materials (40%): 367.25 × 0.40 × 0.932 = 136.97M
   - Local materials (20%): 367.25 × 0.20 × 1.01 = 74.18M
   - Skilled labour (15%): 367.25 × 0.15 × 1.00 = 55.09M
   - Unskilled labour (15%): 367.25 × 0.15 × 0.70 = 38.56M
   - Tax component (10%): removed = 0
-Economic cost: 304.45M
+Economic cost: 304.80M
 ```
 
 **QUESTION:** Does UNRA use a standard cost breakdown template for applying conversion factors, or does each appraisal derive these fresh? For TARA, I'm thinking we offer both:
@@ -294,7 +294,7 @@ During operation years: Net benefit should be positive if project is viable.
 NPV = Σ [Net_Benefit(t) / (1 + r)^t]  for t = 1 to T
 ```
 
-Where r = discount rate (EOCK = 12% for Uganda)
+Where r = discount rate (EOCK = 11% for Uganda; 12% until January 2027)
 
 **Decision rule:** NPV > 0 → project is economically viable
 
@@ -308,7 +308,7 @@ The discount rate that makes NPV = 0.
 
 Solve numerically (Newton-Raphson or numpy's IRR function).
 
-**Decision rule:** EIRR > EOCK (12%) → project is economically viable
+**Decision rule:** EIRR > EOCK (11%) → project is economically viable
 
 ### 5.4 Benefit-Cost Ratio (BCR)
 
@@ -419,9 +419,9 @@ Data: CSV/Excel export of all calculations
 
 Please confirm or correct:
 
-- [ ] Is 12% the current EOCK used by MoFPED?
+- [ ] Is 11% the current EOCK used by MoFPED?
 - [ ] Is 20 years the standard analysis period?
-- [ ] Is the FEP still 7.5%? NTP still 1%?
+- [ ] Is the FEP still 7.25%? NTP still 1%?
 - [ ] Are VOC/VoT rates from HDM-4 already in economic prices?
 - [ ] Is generated traffic typically included in Ugandan appraisals?
 - [ ] For non-tolled roads, is it purely economic analysis (no financial)?

@@ -147,8 +147,8 @@ TOOL_DEFINITIONS = [
                 },
                 "discount_rate": {
                     "type": "number",
-                    "description": "Economic discount rate (default: 0.12 = 12%)",
-                    "default": 0.12,
+                    "description": "Economic discount rate (default: 0.11 = 11%)",
+                    "default": EOCK,
                 },
             },
             "required": ["road_length_km", "construction_cost_total", "base_adt"],
@@ -187,8 +187,8 @@ TOOL_DEFINITIONS = [
                 },
                 "discount_rate": {
                     "type": "number",
-                    "description": "Economic discount rate, the same as in the appraisal (default: 0.12 = 12%)",
-                    "default": 0.12,
+                    "description": "Economic discount rate, the same as in the appraisal (default: 0.11 = 11%)",
+                    "default": EOCK,
                 },
                 "variables_to_test": {
                     "type": "array",

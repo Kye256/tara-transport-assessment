@@ -2,7 +2,9 @@
 
 import pytest
 
+from agent.prompts import SYSTEM_PROMPT
 from agent.tools import TOOL_DEFINITIONS, execute_tool
+from config.parameters import EOCK
 
 ROAD = {"road_length_km": 10, "construction_cost_total": 8_000_000, "base_adt": 3000}
 
@@ -14,7 +16,7 @@ def test_a_growth_rate_nobody_gave_is_called_assumed():
 
 def test_the_discount_rate_and_period_nobody_gave_are_called_assumed():
     summary = execute_tool("run_cba", ROAD | {"growth_rate": 0.0})["summary"]
-    assert "discount rate 12.0%" in summary and "construction period 3 years" in summary and "growth" not in summary
+    assert "discount rate 11.0%" in summary and "construction period 3 years" in summary and "growth" not in summary
 
 
 def test_a_forecast_without_a_road_length_is_an_error():
@@ -39,8 +41,16 @@ def test_sensitivity_uses_the_requested_discount_rate():
 
 def test_sensitivity_says_when_it_assumed_the_discount_rate():
     found = execute_tool("run_sensitivity", {"base_adt": 3000, "road_length_km": 10, "construction_cost_total": 8e6})
-    assert "discount rate 12.0%" in found["summary"]
+    assert "discount rate 11.0%" in found["summary"]
     assert "traffic growth" in found["summary"]
+
+
+def test_the_tools_state_the_standard_discount_rate():
+    for name in ("run_cba", "run_sensitivity"):
+        tool = next(t for t in TOOL_DEFINITIONS if t["name"] == name)
+        assert tool["input_schema"]["properties"]["discount_rate"]["default"] == EOCK
+        assert "11%" in tool["input_schema"]["properties"]["discount_rate"]["description"]
+    assert "Discount rate: 11%" in SYSTEM_PROMPT
 
 
 def test_sensitivity_tool_offers_the_discount_rate():
