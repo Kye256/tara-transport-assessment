@@ -204,6 +204,7 @@ VIDEO_MAX_RATED_GAP_S = 60.0      # two sections further apart than this in time
 # Clock sync (condition/clock.py): camera clock measured against GPS speed
 CLOCK_HZ = 10.0                  # yaw and GPS heading rate are compared on a grid of this many samples a second
 CLOCK_SEARCH_S = 120.0           # offsets searched: plus or minus this many seconds
+CLOCK_CLIPS_AT_ONCE = 4  # clips read at the same time; changes the time taken, never the result
 CLOCK_STEP_S = 0.1               # offset search step
 CLOCK_SMOOTH_S = 2.0             # both signals are averaged over this long before they are compared
 CLOCK_MIN_OVERLAP_S = 60.0       # video that must overlap GPS heading rate before any answer is given
