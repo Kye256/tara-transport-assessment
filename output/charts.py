@@ -9,6 +9,8 @@ from itertools import accumulate
 import plotly.graph_objects as go
 from typing import Optional
 
+from config.parameters import EOCK
+
 
 # --- TARA Brand Colours ---
 TARA_COLORS = [
@@ -151,7 +153,7 @@ def create_waterfall_chart(cba_results: dict) -> go.Figure:
         Plotly Figure with waterfall from costs to NPV
     """
     cashflows = cba_results.get("yearly_cashflows", [])
-    discount_rate = cba_results.get("discount_rate", 0.12)
+    discount_rate = cba_results.get("discount_rate", EOCK)
 
     # Sum PV of each component across all years
     pv_construction = 0.0
@@ -301,7 +303,7 @@ def create_cashflow_chart(cba_results: dict) -> go.Figure:
         Plotly Figure with stacked bars + cumulative NPV line
     """
     cashflows = cba_results.get("yearly_cashflows", [])
-    discount_rate = cba_results.get("discount_rate", 0.12)
+    discount_rate = cba_results.get("discount_rate", EOCK)
 
     if not cashflows:
         return _empty_figure("No cashflow data available")

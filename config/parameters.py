@@ -4,10 +4,12 @@ Source: UNRA HDM-4 Calibration 2024, Highway-1 Excel Model, MoFPED guidelines
 """
 
 # Economic parameters
-EOCK = 0.12  # Economic Opportunity Cost of Capital (discount rate)
-FEP = 0.075  # Foreign Exchange Premium
+# EOCK, FEP and NTP: Uganda's national parameters, commissioned by the Ministry of Finance: Queen's University
+# Development Discussion Paper 403, https://ideas.repec.org/p/qed/dpaper/403.html. Until January 2027: 12 % and 7.5 %
+EOCK = 0.11  # Economic Opportunity Cost of Capital (discount rate)
+FEP = 0.0725  # Foreign Exchange Premium
 NTP = 0.01   # Non-Tradable Premium
-SCF = 1 / (1 + FEP)  # Standard Conversion Factor = 0.930
+SCF = 1 / (1 + FEP)  # Standard Conversion Factor = 0.932
 
 # Analysis parameters
 ANALYSIS_PERIOD = 20  # years from first year of operation
@@ -143,7 +145,7 @@ SENSITIVITY_VARIABLES = {
     "traffic_volume": {"test_range": [-0.30, -0.20, -0.10, 0.10, 0.20]},
     "traffic_growth": {"test_range": [-0.02, -0.01, 0.01, 0.02]},  # Absolute change
     "voc_savings": {"test_range": [-0.30, -0.20, -0.10, 0.10]},
-    "discount_rate": {"test_values": [0.06, 0.08, 0.10, 0.12, 0.15, 0.18]},
+    "discount_rate": {"test_values": [0.06, 0.08, 0.10, 0.11, 0.12, 0.15, 0.18]},
     "construction_delay": {"test_values": [1, 2, 3]},  # Additional years
 }
 

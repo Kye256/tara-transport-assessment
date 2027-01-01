@@ -60,7 +60,7 @@ def run_cba(
         construction_phasing: Dict {year_number: share}, e.g. {1: 0.4, 2: 0.3, 3: 0.3}.
             Must give a share for each construction year and add up to 1.
             If None, construction_phasing_for(construction_years) is used.
-        discount_rate: Economic discount rate (default: EOCK = 12%)
+        discount_rate: Economic discount rate (default: EOCK = 11%)
         analysis_period: Years of operation
         base_year: Calendar base year
         base_adt: Base ADT (used if traffic_forecast is None)

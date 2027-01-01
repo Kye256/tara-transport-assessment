@@ -86,19 +86,19 @@ ROUGHNESS_8 = {vc: w + 0.4 * (VOC_RATES["without_project"][vc] - w) for vc, w in
 REPAIR = {"routine_annual": 2560, "repair_per_km": 600_000, "repair_every_years": 10}
 # change to the base case: NPV, BCR, EIRR, FYRR from the spreadsheet
 SPREADSHEET = [
-    ({}, 16_329_747, 4.416, 0.3424, 0.4246),
-    ({"construction_years": 1}, 19_592_330, 4.796, 0.4385, 0.3962),
-    ({"construction_years": 5}, 13_693_138, 4.176, 0.2975, 0.4551),
-    ({"growth_rate": 0.0}, 10_562_102, 3.209, 0.2943, 0.3827),
-    ({"growth_rate": 0.08}, 28_175_789, 6.894, 0.4059, 0.4829),
-    ({"discount_rate": 0.06}, 35_022_493, 9.935, 0.3424, 0.4246),
-    ({"discount_rate": 0.18}, 7_830_171, 2.543, 0.3424, 0.4246),
-    ({"analysis_period": 40}, 20_724_153, 5.824, 0.3436, 0.4246),
-    ({"base_adt": 300}, -2_306_710, 0.517, 0.0746, 0.0398),
-    ({"voc_without": ROUGHNESS_8}, 6_709_145, 2.403, 0.2243, 0.2260),
-    ({"include_generated_traffic": False, "residual_value_factor": 0.0}, 14_482_892, 4.029, 0.3257, 0.3948),
+    ({}, 16_320_952, 4.407, 0.3421, 0.4240),
+    ({"construction_years": 1}, 19_582_731, 4.786, 0.4378, 0.3956),
+    ({"construction_years": 5}, 13_685_248, 4.168, 0.2972, 0.4544),
+    ({"growth_rate": 0.0}, 10_553_306, 3.203, 0.2940, 0.3821),
+    ({"growth_rate": 0.08}, 28_166_993, 6.880, 0.4055, 0.4821),
+    ({"discount_rate": 0.06}, 35_014_771, 9.911, 0.3421, 0.4240),
+    ({"discount_rate": 0.18}, 7_821_324, 2.539, 0.3421, 0.4240),
+    ({"analysis_period": 40}, 20_714_779, 5.811, 0.3432, 0.4240),
+    ({"base_adt": 300}, -2_315_505, 0.517, 0.0745, 0.0397),
+    ({"voc_without": ROUGHNESS_8}, 6_700_349, 2.399, 0.2240, 0.2256),
+    ({"include_generated_traffic": False, "residual_value_factor": 0.0}, 14_473_451, 4.022, 0.3254, 0.3942),
     ({"road_length_km": 9.54, "construction_cost_total": 5_000_000,
-      "vehicle_split": {"Cars": 0.55, "Buses_LGV": 0.25, "HGV": 0.15, "Semi_Trailers": 0.05}}, 13_485_297, 6.148, 0.3951, 0.5192),
+      "vehicle_split": {"Cars": 0.55, "Buses_LGV": 0.25, "HGV": 0.15, "Semi_Trailers": 0.05}}, 13_479_800, 6.134, 0.3947, 0.5184),
 ]
 
 

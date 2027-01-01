@@ -186,7 +186,7 @@ def check_report_agrees(page: Page, screen: dict[str, float]) -> str:
     assert "N/A" not in pdf
 
     rows = list(csv.DictReader(io.StringIO(download(page, "#gen-csv-btn").decode())))
-    from_csv = sum(float(row["Net_Benefit"]) / 1.12 ** year for year, row in enumerate(rows))
+    from_csv = sum(float(row["Net_Benefit"]) / 1.11 ** year for year, row in enumerate(rows))
     assert from_csv == pytest.approx(screen["npv"], abs=5)
     return pdf
 
