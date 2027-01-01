@@ -14,12 +14,11 @@ WITH_CONDITION = PLAIN | {"voc_without": SURVEYED}
 
 
 @pytest.mark.parametrize("base", [PLAIN, WITH_CONDITION, WITH_CONDITION | {"construction_years": 3}])
-@pytest.mark.parametrize("variable, absolute", [
-    ("construction_cost", False), ("traffic_volume", False), ("traffic_growth", True),
-    ("voc_savings", False), ("construction_delay", False),
+@pytest.mark.parametrize("variable", [
+    "construction_cost", "traffic_volume", "traffic_growth", "voc_savings", "construction_delay",
 ])
-def test_no_change_gives_the_base_case(base: dict, variable: str, absolute: bool) -> None:
-    changed = run_cba(**_apply_change(base, variable, 0.0, absolute))
+def test_no_change_gives_the_base_case(base: dict, variable: str) -> None:
+    changed = run_cba(**_apply_change(base, variable, 0.0))
     assert changed["yearly_cashflows"] == run_cba(**base)["yearly_cashflows"]
 
 

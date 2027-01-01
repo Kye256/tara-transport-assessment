@@ -5,6 +5,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 from video.gps_utils import haversine, get_trackpoints_between, position_at
+from video.vision_assess import IRI_SCALE
 
 CONDITION_COLORS = {
     "good": "#2d5f4a",
@@ -615,6 +616,13 @@ Data:
 - Dominant surface: {summary.get('dominant_surface', 'N/A')}
 - Dominant condition: {summary.get('dominant_condition', 'N/A')}
 - Distress types found: {', '.join(summary.get('distress_types_found', []))}
+
+IRI scale used for the ratings (m/km): {IRI_SCALE}
+
+Rules:
+- Judge the average IRI on that scale for the dominant surface. Do not describe the road as better or worse than the scale says.
+- The IRI was estimated from pictures, not measured. Say so once.
+- Use only the data above. Do not add causes, drainage, structural strength, safety, traffic, cost or treatments, and do not say where along the road or how widespread a distress was.
 
 Write in third person, past tense. Be specific about the data. Do not use markdown headings."""
 

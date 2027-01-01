@@ -120,3 +120,38 @@ def test_the_page_cannot_open_a_file_outside_the_scanned_surveys(app, tmp_path):
 
 def test_a_huge_request_is_refused(app):
     assert app.server.config["MAX_CONTENT_LENGTH"] == 64 * 1024 * 1024
+
+
+def _result_screen(app, traffic):
+    return str(app.run_cba_callback(1, ROAD, None, None, traffic, 3.5, [45, 25, 20, 10],
+                                    8_000_000, 3, 12, 20, 2026, 2560, None, None, None, None)[0])
+
+
+def test_the_result_screen_says_when_the_road_fills_up(app):
+    assert "Traffic passes the road's capacity" in _result_screen(app, 6000)
+    assert "capacity" not in _result_screen(app, 500)
+
+
+def test_a_chart_that_fails_is_said(app, monkeypatch):
+    def fail(*_, **__):
+        raise RuntimeError("no fonts")
+    monkeypatch.setattr("output.charts.create_waterfall_chart", fail)
+    right = app.run_cba_callback(1, ROAD, None, None, 3000, 3.5, [45, 25, 20, 10],
+                                 8_000_000, 3, 12, 20, 2026, 2560, None, None, None, None)[2]
+    assert "no fonts" in str(right)
+
+
+def test_the_interpretation_is_given_the_congestion(app, appraise, monkeypatch):
+    asked = []
+    monkeypatch.setattr("agent.orchestrator.process_message_sync", lambda agent, prompt: asked.append(prompt) or ("Fine.", agent, []))
+    busy = app.run_cba_callback(1, ROAD, None, None, 6000, 3.5, [45, 25, 20, 10],
+                                8_000_000, 3, 12, 20, 2026, 2560, None, None, None, None)[1]
+    assert app.ai_interpretation(1, busy, None, ROAD)["text"] == "Fine."
+    assert "Traffic passes the road's capacity" in asked[0]
+
+
+def test_a_failed_interpretation_is_said(app, appraise, monkeypatch):
+    def fail(*_):
+        raise RuntimeError("no network")
+    monkeypatch.setattr("agent.orchestrator.process_message_sync", fail)
+    assert "no network" in app.ai_interpretation(1, appraise(None), None, ROAD)["text"]

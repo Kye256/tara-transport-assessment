@@ -62,3 +62,27 @@ def test_a_refusal_is_said_and_left_out_of_the_history(claude):
 def test_running_out_of_tokens_while_thinking_is_said(claude):
     claude.replies = [NS(stop_reason="max_tokens", content=[THINKING])]
     assert "max_tokens" in _ask(orchestrator.create_agent())
+
+
+@pytest.mark.parametrize("tool", ["create_map", "calculate_equity"])
+def test_a_tool_about_the_found_road_gets_the_whole_road(claude, monkeypatch, tool):
+    """Claude sees a shortened copy, so the road and facilities it sends back have no coordinates."""
+    given = {}
+    monkeypatch.setattr(orchestrator, "execute_tool", lambda name, tool_input: given.update(tool_input) or {"summary": "ok"})
+    call = NS(type="tool_use", id="t1", name=tool, input={"road_data": {"name": "R"}, "facilities_data": {"total_count": 2}})
+    claude.replies = [NS(stop_reason="tool_use", content=[call]), NS(stop_reason="end_turn", content=[_text("Done.")])]
+    road, facilities = {"name": "R", "coordinates_all": [[32.5, 0.4]]}, {"total_count": 2, "facilities": {"health": [{}]}}
+    _ask(orchestrator.create_agent() | {"road_data": road, "facilities_data": facilities})
+    assert given["road_data"] == road
+    assert given["facilities_data"] == facilities
+    assert call.input["road_data"] == {"name": "R"}
+
+
+def test_a_new_road_drops_the_last_roads_facilities(claude, monkeypatch):
+    monkeypatch.setattr(orchestrator, "execute_tool", lambda name, tool_input: {"summary": "ok", "_road_data": {"name": "New"}})
+    call = NS(type="tool_use", id="t1", name="search_road", input={"road_name": "New"})
+    claude.replies = [NS(stop_reason="tool_use", content=[call]), NS(stop_reason="end_turn", content=[_text("Done.")])]
+    state = orchestrator.create_agent() | {"road_data": {"name": "Old"}, "facilities_data": {"total_count": 2}}
+    _ask(state)
+    assert state["road_data"] == {"name": "New"}
+    assert state["facilities_data"] is None

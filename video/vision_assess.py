@@ -8,6 +8,10 @@ import re
 import time
 
 
+# The roughness scale frames are rated on, also given to the write-up of the ratings
+IRI_SCALE = ("good paved 2-4, fair paved 4-6, poor paved 6-10, good gravel 6-8, fair gravel 8-12, "
+             "poor gravel 12-16, bad any 16+")
+
 VISION_PROMPT = """You are a road condition assessment expert analysing dashcam footage from Uganda.
 
 Look at this road image and assess the visible road condition AND the activity/people visible. Respond ONLY with valid JSON, no markdown, no backticks, no explanation:
@@ -15,7 +19,7 @@ Look at this road image and assess the visible road condition AND the activity/p
 {"surface_type":"paved or gravel or earth or mixed or under_construction","condition_class":"good or fair or poor or bad","iri_estimate":8.5,"distress_types":["list","of","visible","issues"],"distress_severity":"none or low or moderate or high or severe","roadside_environment":"urban or peri_urban or rural","notes":"One sentence observation max 20 words","activity_profile":{"land_use":"trading_centre or residential or agricultural or institutional or mixed or open","activity_level":"high or moderate or low or none","people_observed":{"pedestrians":"many or some or few or none","school_children":false,"vendors_roadside":false,"people_carrying_loads":false},"vehicles_observed":{"boda_bodas":"many or some or few or none","bicycles":"many or some or few or none","minibus_taxi":"many or some or few or none","cars":"many or some or few or none","trucks":"many or some or few or none"},"facilities_visible":["shops","market_stalls","none"],"nmt_infrastructure":{"footpath":"good or poor or none","shoulder_usable":false,"pedestrians_on_carriageway":false}}}
 
 Valid distress_types: pothole, cracking, rutting, edge_break, patching, raveling, corrugation, erosion, none
-IRI ranges: good paved 2-4, fair paved 4-6, poor paved 6-10, good gravel 6-8, fair gravel 8-12, poor gravel 12-16, bad any 16+
+IRI ranges: """ + IRI_SCALE + """
 
 Activity profile guidance:
 - land_use: What is the dominant land use VISIBLE from the road? trading_centre = shops/stalls/commercial, residential = houses/compounds, agricultural = farmland/open, institutional = school/hospital/government, mixed = combination, open = undeveloped

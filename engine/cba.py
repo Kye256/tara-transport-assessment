@@ -5,6 +5,9 @@ Calculates NPV, EIRR, BCR, and year-by-year cashflows for road investment apprai
 
 import math
 from typing import Mapping, Optional
+
+from scipy.optimize import brentq
+
 from config.parameters import (
     EOCK,
     ANALYSIS_PERIOD,
@@ -124,6 +127,9 @@ def run_cba(
         ("accident_without", acc_wo), ("accident_with", acc_w),
     ):
         require_rates(name, rates)
+    for name in ("routine_annual", "periodic"):
+        require_number(f"maintenance_with[{name}]", maint_w.get(name), at_least=0)
+    require_years("maintenance_with[periodic_frequency_years]", maint_w.get("periodic_frequency_years"))
     calendar_years = [year["calendar_year"] for year in traffic_forecast["yearly"]]
     require_upkeep("maintenance_without", maint_wo, min(calendar_years), max(calendar_years))
 
@@ -164,22 +170,20 @@ def run_cba(
         if not is_construction:
             # User benefits for normal traffic (per vehicle class)
             for vc in VEHICLE_CLASSES:
-                normal_vkm = year_data["by_class"][vc]["annual_vkm"]
                 share = traffic_forecast["vehicle_split"].get(vc, 0)
-                # Recalculate normal_vkm from normal_adt
                 normal_adt = year_data["normal_adt"] * share
                 normal_annual_vkm = normal_adt * road_length_km * 365
 
                 # VOC savings
-                voc_saving_per_vkm = voc_wo.get(vc, 0) - voc_w.get(vc, 0)
+                voc_saving_per_vkm = voc_wo[vc] - voc_w[vc]
                 benefits_voc += normal_annual_vkm * voc_saving_per_vkm
 
                 # VoT savings
-                vot_saving_per_vkm = vot_wo.get(vc, 0) - vot_w.get(vc, 0)
+                vot_saving_per_vkm = vot_wo[vc] - vot_w[vc]
                 benefits_vot += normal_annual_vkm * vot_saving_per_vkm
 
                 # Accident savings
-                acc_saving_per_vkm = acc_wo.get(vc, 0) - acc_w.get(vc, 0)
+                acc_saving_per_vkm = acc_wo[vc] - acc_w[vc]
                 benefits_accident += normal_annual_vkm * acc_saving_per_vkm
 
             # Generated traffic benefits (rule of half)
@@ -190,9 +194,9 @@ def run_cba(
                     gen_annual_vkm = gen_adt * road_length_km * 365
 
                     total_saving_per_vkm = (
-                        (voc_wo.get(vc, 0) - voc_w.get(vc, 0))
-                        + (vot_wo.get(vc, 0) - vot_w.get(vc, 0))
-                        + (acc_wo.get(vc, 0) - acc_w.get(vc, 0))
+                        (voc_wo[vc] - voc_w[vc])
+                        + (vot_wo[vc] - vot_w[vc])
+                        + (acc_wo[vc] - acc_w[vc])
                     )
                     # Rule of half: generated traffic benefits = 50% of saving
                     benefits_generated += gen_annual_vkm * total_saving_per_vkm * 0.5
@@ -241,21 +245,15 @@ def run_cba(
     )
     bcr = pv_benefits / pv_costs if pv_costs > 0 else float("inf")
 
-    # FYRR = net benefit in first full year of operation / remaining investment
-    fyrr = None
-    first_op_cf = next(
-        (cf for cf in yearly_cashflows if not cf["is_construction"]), None
-    )
-    if first_op_cf and econ_construction_cost > 0:
-        fyrr = first_op_cf["net_benefit"] / econ_construction_cost
-
-    npv_per_km = npv / road_length_km if road_length_km > 0 else 0
+    # First-year rate of return: net benefit of the first year in use over the investment
+    fyrr = yearly_cashflows[construction_years]["net_benefit"] / econ_construction_cost
+    npv_per_km = npv / road_length_km
 
     return {
         "npv": round(npv, 0),
         "eirr": round(eirr, 4) if eirr is not None else None,
         "bcr": round(bcr, 2),
-        "fyrr": round(fyrr, 4) if fyrr is not None else None,
+        "fyrr": round(fyrr, 4),
         "npv_per_km": round(npv_per_km, 0),
         "discount_rate": discount_rate,
         "old_road_upkeep": dict(maint_wo),
@@ -268,7 +266,7 @@ def run_cba(
             "npv_usd": round(npv, 0),
             "eirr_pct": round(eirr * 100, 1) if eirr is not None else None,
             "bcr": round(bcr, 2),
-            "fyrr_pct": round(fyrr * 100, 1) if fyrr is not None else None,
+            "fyrr_pct": round(fyrr * 100, 1),
             "npv_per_km_usd": round(npv_per_km, 0),
             "economically_viable": npv > 0 and (eirr is None or eirr > discount_rate),
             "recommendation": _get_recommendation(npv, eirr, bcr, discount_rate),
@@ -375,12 +373,6 @@ def calculate_eirr(cashflows: list[float]) -> Optional[float]:
     Returns:
         EIRR as decimal, or None if cannot be calculated
     """
-    try:
-        from scipy.optimize import brentq
-    except ImportError:
-        # Fallback: simple iterative search
-        return _eirr_iterative(cashflows)
-
     def npv_at_rate(r: float) -> float:
         return sum(cf / (1 + r) ** t for t, cf in enumerate(cashflows))
 
@@ -411,23 +403,6 @@ def calculate_eirr(cashflows: list[float]) -> Optional[float]:
         return None
 
 
-def _eirr_iterative(cashflows: list[float]) -> Optional[float]:
-    """Fallback EIRR calculation without scipy."""
-    best_rate = None
-    best_npv = float("inf")
-
-    for rate_pct in range(1, 200):
-        rate = rate_pct / 100.0
-        npv = sum(cf / (1 + rate) ** t for t, cf in enumerate(cashflows))
-        if abs(npv) < abs(best_npv):
-            best_npv = npv
-            best_rate = rate
-
-    if best_rate is not None and abs(best_npv) < abs(cashflows[0]) * 0.01:
-        return best_rate
-    return None
-
-
 def _old_road_upkeep_cost(upkeep: Mapping[str, float], road_length_km: float, calendar_year: int) -> float:
     """Cost in one year of keeping the old road if nothing is built: routine upkeep, and the big repair when due."""
     cost = upkeep["routine_annual"]
@@ -442,10 +417,9 @@ def _new_road_upkeep_cost(upkeep: Mapping[str, float], road_length_km: float, op
     """Cost in one year of keeping the new road: none before it opens (operation_year below 0)."""
     if operation_year < 0:
         return 0.0
-    cost = upkeep.get("routine_annual", 0)
-    every = upkeep.get("periodic_frequency_years", 10)
-    if every > 0 and operation_year > 0 and operation_year % every == 0:
-        cost += upkeep.get("periodic", 0)
+    cost = upkeep["routine_annual"]
+    if operation_year > 0 and operation_year % upkeep["periodic_frequency_years"] == 0:
+        cost += upkeep["periodic"]
     return cost * road_length_km
 
 

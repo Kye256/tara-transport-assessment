@@ -35,6 +35,7 @@ from config.parameters import (
 from engine.inputs import (
     appraisal_inputs, describe_old_road_upkeep, known_road_length_km, surface_from_record, voc_without_project,
 )
+from engine.traffic import describe_congestion
 from video.datasets import scan_datasets
 
 # Pre-scan video datasets at startup
@@ -1773,12 +1774,12 @@ def run_cba_callback(
                 )
                 cba_results["deterioration_summary"] = det_summary
                 cba_results["deterioration_narrative"] = deterioration_narrative_fn(det_summary)
-        except Exception:
-            pass
+        except Exception as e:
+            chart_children.append(dbc.Alert(f"No deterioration forecast: {e}", color="danger"))
 
         charts_ui = html.Div(chart_children)
-    except Exception:
-        pass
+    except Exception as e:
+        charts_ui = dbc.Alert(f"The charts could not be drawn: {e}", color="danger")
 
     # Equity card with non-population inputs only
     if equity_results:
@@ -1844,9 +1845,11 @@ def run_cba_callback(
 
         equity_ui = dbc.Card(dbc.CardBody(equity_children), className="mb-3")
 
+    congestion = describe_congestion(cba_results["traffic_forecast"])
     left_result = html.Div([
         verdict_badge, metric_row,
         html.P(describe_old_road_upkeep(cba_results["old_road_upkeep"]), className="text-muted"),
+        dbc.Alert(congestion, color="warning") if congestion else None,
     ])
     right_panel = html.Div([metric_row, verdict_badge, equity_ui, charts_ui])
 
@@ -1914,7 +1917,9 @@ def update_sensitivity(cost_chg, traffic_chg, growth_chg,
     # Full sensitivity
     if trigger == "run-sensitivity-btn":
         from engine.sensitivity import run_sensitivity_analysis
-        from output.charts import create_tornado_chart, create_scenario_chart
+        from output.charts import (
+            create_scenario_chart, create_tornado_chart, format_switching_value, format_variable_name,
+        )
 
         try:
             sens = run_sensitivity_analysis(cba_inputs)
@@ -1935,9 +1940,8 @@ def update_sensitivity(cost_chg, traffic_chg, growth_chg,
         sv = sens.get("switching_values", {})
         sv_rows = []
         for var, val in sv.items():
-            fmt = f"{val:+.1%} absolute" if var == "traffic_growth" else f"{val:+.0%}"
             sv_rows.append(html.Tr([
-                html.Td(var.replace("_", " ").title()), html.Td(fmt, className="mono"),
+                html.Td(format_variable_name(var)), html.Td(format_switching_value(var, val), className="mono"),
             ]))
 
         sv_table = html.Div()
@@ -2020,6 +2024,9 @@ def ai_interpretation(n_clicks, cba_results, sensitivity_results, road_data):
                 f"Sensitivity: most sensitive to {sm.get('most_sensitive_variable', 'unknown')}. "
                 f"Risk: {sm.get('risk_assessment', 'unknown')}. "
             )
+        congestion = describe_congestion(cba_results["traffic_forecast"])
+        if congestion:
+            prompt += f"{congestion} "
         prompt += "Be specific and actionable. Write for a decision-maker."
 
         agent = create_agent()
@@ -2027,9 +2034,7 @@ def ai_interpretation(n_clicks, cba_results, sensitivity_results, road_data):
 
         return {"text": text, "targetId": "ai-narrative"}
     except Exception as e:
-        # For errors, we can't use the typing animation, so return None
-        # and set the error directly
-        return no_update
+        return {"text": f"Interpretation unavailable: {e}", "targetId": "ai-narrative"}
 
 
 # Error fallback for AI interpretation

@@ -19,6 +19,9 @@ RESIDUAL_VALUE_FACTOR = 0.75  # % of EPC as residual value at end of analysis
 # Vehicle classes
 VEHICLE_CLASSES = ["Cars", "Buses_LGV", "HGV", "Semi_Trailers"]
 
+# Share of each class when no count is given
+DEFAULT_VEHICLE_SPLIT = {"Cars": 0.45, "Buses_LGV": 0.25, "HGV": 0.20, "Semi_Trailers": 0.10}
+
 VEHICLE_CLASS_LABELS = {
     "Cars": "Cars / Light Vehicles",
     "Buses_LGV": "Buses & Light Goods Vehicles",

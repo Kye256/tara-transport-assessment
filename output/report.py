@@ -16,11 +16,13 @@ from output.charts import (
     create_traffic_growth_chart,
     create_cashflow_chart,
     create_scenario_chart,
+    format_switching_value,
     format_variable_name,
 )
 
 from config.parameters import EOCK
 from engine.inputs import describe_old_road_upkeep
+from engine.traffic import describe_congestion
 
 
 def generate_report_markdown(
@@ -335,6 +337,9 @@ def _section_executive_summary(road_data, cba_results, sensitivity_results, equi
         if s.get("recommendation"):
             lines.append(f"")
             lines.append(f"*{s['recommendation']}*")
+        congestion = describe_congestion(cba_results["traffic_forecast"])
+        if congestion:
+            lines.extend(["", congestion])
     else:
         lines.append("*CBA results not available.*")
 
@@ -454,10 +459,7 @@ def _section_sensitivity_analysis(sensitivity_results) -> str:
         lines.append("| Variable | Switching Value |")
         lines.append("|----------|----------------|")
         for var, val in sv.items():
-            if var == "traffic_growth":
-                lines.append(f"| {var.replace('_', ' ').title()} | {val:+.1%} absolute |")
-            else:
-                lines.append(f"| {var.replace('_', ' ').title()} | {val:+.0%} |")
+            lines.append(f"| {format_variable_name(var)} | {format_switching_value(var, val)} |")
 
     scenarios = sensitivity_results.get("scenarios", {})
     if scenarios:
@@ -583,8 +585,9 @@ def _section_risk_assessment(cba_results, sensitivity_results) -> str:
             risks.append("- **Marginal returns:** BCR below 1.5 suggests limited economic headroom")
 
         tf = cba_results.get("traffic_forecast", {})
-        if tf.get("capacity_warnings"):
-            risks.append("- **Capacity risk:** Road may face capacity constraints during analysis period")
+        congestion = describe_congestion(tf) if tf else None
+        if congestion:
+            risks.append(f"- **Capacity risk:** {congestion}")
 
     if not risks:
         risks.append("- No significant risks identified")
@@ -726,6 +729,9 @@ def _pdf_executive_summary(pdf, road_data, cba_results, sensitivity_results, equ
         pdf.set_font("Helvetica", "", 10)
         if s.get("recommendation"):
             _pdf_paragraph(pdf, s["recommendation"])
+        congestion = describe_congestion(cba_results["traffic_forecast"])
+        if congestion:
+            _pdf_paragraph(pdf, congestion)
 
 
 def _pdf_road_description(pdf, road_data, condition_data=None, video_data=None, cba_results=None):
@@ -939,8 +945,7 @@ def _pdf_sensitivity_analysis(pdf, sensitivity_results):
         widths = [55, 50]
         _pdf_table_row(pdf, ["Variable", "Switching Value"], widths, bold=True)
         for var, val in sv.items():
-            _pdf_table_row(pdf, [var.replace("_", " ").title(),
-                                 f"{val:+.1%} absolute" if var == "traffic_growth" else f"{val:+.0%}"], widths)
+            _pdf_table_row(pdf, [format_variable_name(var), format_switching_value(var, val)], widths)
 
     pdf.cell(0, 5, "", ln=True)
     _pdf_paragraph(pdf, f"Risk: {summary.get('risk_assessment', 'N/A')}")
@@ -1066,6 +1071,9 @@ def _pdf_risk_recommendation(pdf, cba_results, sensitivity_results, equity_resul
         _pdf_paragraph(pdf, f"Risk: {summary.get('risk_assessment', 'N/A')}")
 
     if cba_results:
+        congestion = describe_congestion(cba_results["traffic_forecast"])
+        if congestion:
+            _pdf_paragraph(pdf, f"Capacity risk: {congestion}")
         s = cba_results.get("summary", {})
         viable = s.get("economically_viable", False)
 
