@@ -57,7 +57,7 @@ Africa needs $181 billion annually in transport infrastructure. 80% of projects 
 
 ### Prerequisites
 - Python 3.11+
-- Anthropic API key (optional — cached demo data included)
+- Anthropic API key, for the chat and video analysis
 - ffmpeg (for video processing): `brew install ffmpeg` (Mac) or `sudo apt install ffmpeg` (Ubuntu)
 
 ### Installation
@@ -76,14 +76,15 @@ file goes, how to build the facility files and the licence status of each source
 
 ### Run
 ```bash
-export ANTHROPIC_API_KEY=your_key_here  # optional if using cached data
+export ANTHROPIC_API_KEY=your_key_here  # for the chat and video analysis
 export TARA_CARTO_KEY=your_carto_key     # optional: CARTO Voyager basemap; without it the map uses OpenStreetMap tiles
 python app.py
 ```
 Open http://localhost:8050
 
-### Demo Data
-Pre-cached assessment results are included. Select a dataset from the dropdown to explore the full workflow without an API key.
+### Saved video results
+Video results are saved in `data/videos/<dataset>/cache/` on your own machine and reused on the next run. They hold
+GPS positions of real surveys, so they are not in this repository.
 
 ## Tech Stack
 
@@ -137,7 +138,7 @@ tara-transport-assessment/
 ├── data/
 │   ├── uganda_main_roads.geojson          # 738 named roads
 │   ├── uganda_main_roads_enriched.geojson # Roads with population data
-│   └── videos/*/cache/     # Cached assessment results (for demo)
+│   └── videos/*/cache/     # Saved video results (local only, never committed)
 ├── assets/
 │   ├── style.css           # Custom styles
 │   └── typing.js           # Typing animation

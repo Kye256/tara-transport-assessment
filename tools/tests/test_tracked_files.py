@@ -36,7 +36,8 @@ def _repo(tmp_path: Path, names: list[str]) -> Path:
     "checksums.sha256", "sheets/sections/0_100.html",
     # Survey files under another name, and other formats.
     "kakiri.yaml", "condition/kakiri.yml", "docs/0_100.html", "docs/Centreline.JSON", "data/new_road.geojson",
-    "data/videos/new_survey/cache/pipeline_1.json", "points.xlsx", "track.gpkg", "survey.zip",
+    "data/videos/new_survey/cache/pipeline_1.json",
+    "data/videos/matugga_kiteezi/cache/pipeline_e92d8a5ab54a.json", "points.xlsx", "track.gpkg", "survey.zip",
     "clip.webm", "clip.m4v", "frames/0001.png", "frame.webp", "frame.heic",
     # Keys.
     "key.pem", "service-account.json", "id.key", "cert.p12",

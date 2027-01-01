@@ -18,8 +18,6 @@ venv
 
 # Data files (raw/large — only processed GeoJSON goes in repo)
 data/videos/
-!data/videos/*/cache/
-!data/videos/*/cache/*.json
 # Local data for road search and equity (government and OSM sources, licences
 # not cleared for redistribution). See docs/DATA_FILES.md. Listed one by one so
 # the processed files already tracked under data/ stay tracked.
