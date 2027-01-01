@@ -41,7 +41,8 @@ from engine.inputs import (
     appraisal_inputs, describe_new_road, describe_old_road_upkeep, known_road_length_km, surface_from_record,
 )
 from engine.traffic import describe_congestion
-from output.results_screen import equity_card, key_figures, metric_card, result_charts, verdict_badge
+from engine.equity import list_facility_counts
+from output.results_screen import facility_card, key_figures, metric_card, result_charts, verdict_badge
 from video.datasets import scan_datasets
 
 # Pre-scan video datasets at startup
@@ -176,8 +177,8 @@ def build_step1():
             ], className="feature-item"),
             html.Div([
                 html.Div("\U0001f465", className="feature-circle"),
-                html.Div("Equity Impact", className="feature-label"),
-                html.Div("People-centred appraisal", className="feature-desc"),
+                html.Div("People", className="feature-label"),
+                html.Div("Schools, clinics and markets nearby", className="feature-desc"),
             ], className="feature-item"),
         ], className="feature-row"),
         # Road selector
@@ -797,7 +798,7 @@ def select_road(road_id):
     if not road_id:
         return (no_update,) * 7
 
-    from skills.road_database import get_road_by_id
+    from skills.road_database import get_road_by_id, line_parts
     from output.maps import create_road_map
 
     road_record = get_road_by_id(road_id)
@@ -827,6 +828,7 @@ def select_road(road_id):
         },
         "segments": _build_segments_from_geometries(road_record),
         "coordinates_all": road_record["coordinates"],
+        "lines": line_parts(road_record),
     }
 
     # Load facilities from local data. A missing or unreadable data file stops
@@ -840,10 +842,7 @@ def select_road(road_id):
             None, None, no_update, no_update, no_update, no_update,
         )
     for cat, items in facilities_data["facilities"].items():
-        if items and road_data.get("coordinates_all"):
-            facilities_data["facilities"][cat] = calculate_distances_to_road(
-                items, road_data["coordinates_all"]
-            )
+        facilities_data["facilities"][cat] = calculate_distances_to_road(items, road_data["lines"])
 
     map_result = create_road_map(road_data, facilities_data)
 
@@ -1705,7 +1704,7 @@ def run_cba_callback(
     video_data, road_type,
 ):
     from engine.cba import run_cba
-    from engine.equity import calculate_equity_score
+    from engine.equity import count_facilities
 
     try:
         cba_inputs = appraisal_inputs(
@@ -1740,14 +1739,12 @@ def run_cba_callback(
     equity_results = None
     equity_ui = html.Div()
     try:
-        equity_results = calculate_equity_score(
-            road_data or {}, facilities_data, pop_data, cba_results
-        )
+        equity_results = count_facilities(road_data, facilities_data)
     except ValueError as e:
         equity_ui = dbc.Alert(f"{str(e).capitalize()}.", color="info")
 
     if equity_results:
-        equity_ui = equity_card(equity_results)
+        equity_ui = facility_card(equity_results)
     charts_ui = result_charts(cba_results, cba_inputs, condition_data, road_data)
     badge, figures = verdict_badge(cba_results), key_figures(cba_results)
 
@@ -1981,8 +1978,7 @@ def show_equity_step(current_step, video_data, condition_data):
     if not video_data or "geojson" not in video_data:
         msg = html.Div(
             dbc.Alert(
-                "Equity data not available for this survey. Re-run video analysis "
-                "with the latest version to generate equity observations.",
+                "No roadside observations: they come from a survey video, and this appraisal has none.",
                 color="info",
             )
         )
@@ -2150,37 +2146,10 @@ def show_equity_step(current_step, video_data, condition_data):
     # ── Section C: AI Equity Narrative ─────────────────────────────
     equity_narrative = video_data.get("equity_narrative", "")
 
-    # Needs-based score framing
-    equity_score = video_data.get("equity_score")
-    score_framing = ""
-    if equity_score is not None:
-        try:
-            score_val = float(equity_score)
-            if score_val <= 25:
-                score_framing = "Critical \u2014 this corridor urgently needs investment for its users"
-            elif score_val <= 50:
-                score_framing = "High need \u2014 significant infrastructure gaps affect vulnerable users"
-            elif score_val <= 75:
-                score_framing = "Moderate \u2014 some infrastructure serves users but gaps remain"
-            else:
-                score_framing = "Well-served \u2014 existing infrastructure meets most user needs"
-        except (ValueError, TypeError):
-            pass
-
-    if equity_narrative or score_framing:
-        narrative_parts = []
-        if score_framing:
-            narrative_parts.append(html.Div(score_framing, style={
-                "fontFamily": "Libre Franklin, sans-serif", "fontWeight": "600",
-                "fontSize": "14px", "color": "#2c2a26", "marginBottom": "10px",
-            }))
-        if equity_narrative:
-            narrative_parts.append(html.P(equity_narrative, style={
-                "margin": "0", "fontSize": "13px", "lineHeight": "1.7",
-            }))
+    if equity_narrative:
         narrative_panel = html.Div([
             html.Div("EQUITY IMPACT ASSESSMENT", className="equity-narrative-label"),
-            *narrative_parts,
+            html.P(equity_narrative, style={"margin": "0", "fontSize": "13px", "lineHeight": "1.7"}),
         ], className="equity-narrative")
     else:
         narrative_panel = html.Div()
@@ -2303,9 +2272,8 @@ def update_report_preview(current_step, road_data, cba_results, sensitivity_resu
                    "fontSize": "0.85rem", "marginBottom": "2px"}))
 
     if equity_results:
-        eq_score = equity_results.get("overall_score", "N/A")
         preview_items.append(html.P(
-            f"Equity Score: {eq_score}/100",
+            f"Within {equity_results['within_km']:g} km of the road: {list_facility_counts(equity_results)}",
             style={"fontSize": "0.85rem", "marginBottom": "2px"}))
 
     if total_length > 0:

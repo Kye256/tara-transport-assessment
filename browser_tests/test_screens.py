@@ -219,7 +219,12 @@ def test_unsealed_road_from_start_to_report(page):
     go_next(page)
     screen = results(page)
     assert screen["npv"] > 0 and screen["bcr"] > 1
+    expect(page.locator("#right-panel-results")).to_contain_text("Within 2 km of the road")
+    assert "/100" not in page.inner_text("#right-panel-results")
     pdf = check_report_agrees(page, screen)
+    for kind, number in {"Hospitals": 0, "Clinics": 0, "Schools": 1, "Markets": 1}.items():  # the made-up files hold a school
+        assert re.search(rf"{kind}\s+{number}\b", pdf), kind
+    assert "Equity Score" not in pdf
     assert "Unsealed test road" in pdf and "Entered by hand" in pdf
     assert re.search(r"Growth Rate\s+3\.5%", pdf)
 

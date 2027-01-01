@@ -8,13 +8,13 @@ import traceback
 from typing import Any
 
 from skills.osm_lookup import search_road, get_road_summary
-from skills.osm_facilities import find_facilities, get_facilities_summary, calculate_distances_to_road
+from skills.osm_facilities import find_facilities, get_facilities_summary
 from output.maps import create_road_map
 from engine.traffic import describe_congestion, forecast_traffic
 from engine.cba import run_cba
 from engine.inputs import ROUGH_IRI, describe_new_road, new_road_arguments
 from engine.sensitivity import run_sensitivity_analysis
-from engine.equity import calculate_equity_score, get_equity_summary
+from engine.equity import count_facilities, describe_facility_counts, list_facility_counts
 from output.report import generate_report_markdown, generate_report_pdf, get_report_summary
 from config.parameters import (
     ANALYSIS_PERIOD,
@@ -340,10 +340,10 @@ TOOL_DEFINITIONS = [
         },
     },
     {
-        "name": "calculate_equity",
+        "name": "count_facilities",
         "description": (
-            "Calculate equity impact score for the road project. Assesses accessibility improvement "
-            "and facility access. Returns a composite score (0-100) with breakdown by index."
+            "Count hospitals, clinics, schools and markets within 2 km of the road, each by itself. "
+            "Run find_facilities first. There is no equity score: no method has been agreed."
         ),
         "input_schema": {
             "type": "object",
@@ -354,11 +354,7 @@ TOOL_DEFINITIONS = [
                 },
                 "facilities_data": {
                     "type": "object",
-                    "description": "Facilities data from find_facilities. Without it no score can be given.",
-                },
-                "cba_results": {
-                    "type": "object",
-                    "description": "CBA results from run_cba (optional)",
+                    "description": "Facilities data from find_facilities. Without it nothing can be counted.",
                 },
             },
             "required": ["road_data", "facilities_data"],
@@ -416,8 +412,8 @@ def execute_tool(tool_name: str, tool_input: dict) -> dict[str, Any]:
             return _exec_create_map(tool_input)
         elif tool_name == "validate_inputs":
             return _exec_validate_inputs(tool_input)
-        elif tool_name == "calculate_equity":
-            return _exec_calculate_equity(tool_input)
+        elif tool_name == "count_facilities":
+            return _exec_count_facilities(tool_input)
         elif tool_name == "generate_report":
             return _exec_generate_report(tool_input)
         else:
@@ -485,7 +481,7 @@ def _congestion(forecast: dict) -> str:
 def _exec_search_road(tool_input: dict) -> dict:
     road_name = tool_input["road_name"]
 
-    from skills.road_database import search_roads, get_road_by_id
+    from skills.road_database import get_road_by_id, line_parts, search_roads
 
     matches = search_roads(road_name, limit=10)
     if not matches:
@@ -533,6 +529,7 @@ def _exec_search_road(tool_input: dict) -> dict:
             "coordinates": road_record["coordinates"],
         }],
         "coordinates_all": road_record["coordinates"],
+        "lines": line_parts(road_record),
     }
 
     # List other matches for the agent's awareness
@@ -761,22 +758,11 @@ def _exec_validate_inputs(tool_input: dict) -> dict:
     }
 
 
-def _exec_calculate_equity(tool_input: dict) -> dict:
-    road_data = tool_input.get("road_data", {})
-    facilities_data = tool_input.get("facilities_data")
-    cba_results = tool_input.get("cba_results")
-
-    result = calculate_equity_score(
-        road_data=road_data,
-        facilities_data=facilities_data,
-        population_data=None,
-        cba_results=cba_results,
-    )
-
-    summary = get_equity_summary(result)
+def _exec_count_facilities(tool_input: dict) -> dict:
+    result = count_facilities(tool_input.get("road_data"), tool_input.get("facilities_data"))
     return {
         "result": result,
-        "summary": summary,
+        "summary": f"{list_facility_counts(result)}.\n{describe_facility_counts(result)}",
         "_equity_results": result,
     }
 
@@ -835,7 +821,7 @@ def _truncate_facilities(data: dict) -> dict:
     truncated = {
         "total_count": data["total_count"],
         "buffer_km": data.get("buffer_km"),
-        "by_category": {
+        "in_search_rectangle": {
             cat: len(items) for cat, items in data.get("facilities", {}).items()
         },
     }

@@ -336,6 +336,15 @@ def _lightweight(road: dict) -> dict:
     return result
 
 
+def line_parts(road: dict) -> list[list[tuple[float, float]]]:
+    """The road's unbroken parts, each as (lat, lon) points, so a gap between two parts is not taken for road."""
+    parts = []
+    for geometry in road["geometries"]:
+        lines = geometry["coordinates"] if geometry["type"] == "MultiLineString" else [geometry["coordinates"]]
+        parts += [[(lat, lon) for lon, lat, *_ in line] for line in lines if line]
+    return parts
+
+
 def _extract_coords(geom: dict) -> list[tuple[float, float]]:
     """Extract (lat, lon) coordinates from GeoJSON geometry."""
     coords = []

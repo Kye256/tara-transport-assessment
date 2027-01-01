@@ -39,9 +39,9 @@ def test_a_forecast_without_a_road_length_is_an_error():
     assert "road_length_km" in execute_tool("forecast_traffic", {"base_adt": 3000})["error"]
 
 
-def test_equity_without_a_facility_search_is_an_error():
-    assert "facilities" in execute_tool("calculate_equity", {"road_data": {"total_length_km": 10}})["error"]
-    tool = next(t for t in TOOL_DEFINITIONS if t["name"] == "calculate_equity")
+def test_counting_without_a_facility_search_is_an_error():
+    assert "facilities" in execute_tool("count_facilities", {"road_data": {"lines": [[(1.0, 32.0), (1.1, 32.0)]]}})["error"]
+    tool = next(t for t in TOOL_DEFINITIONS if t["name"] == "count_facilities")
     assert "facilities_data" in tool["input_schema"]["required"]
 
 

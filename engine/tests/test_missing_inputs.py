@@ -7,7 +7,6 @@ import pytest
 
 from engine.cba import run_cba
 from engine.deterioration import get_deterioration_summary
-from engine.equity import calculate_equity_score
 from engine.inputs import appraisal_inputs, known_road_length_km
 from engine.sensitivity import run_sensitivity_analysis
 from engine.traffic import forecast_traffic
@@ -136,20 +135,7 @@ def test_the_surveyed_length_comes_before_the_database_length() -> None:
     assert known_road_length_km(None, None) is None
 
 
-# --- equity --------------------------------------------------------------------------------------
-
-@pytest.mark.parametrize("road, facilities, missing", [
-    ({}, {"total_count": 4}, "road length"), (None, {"total_count": 4}, "road length"),
-    ({"total_length_km": 10}, None, "facilities"), ({"total_length_km": 10}, {}, "facilities"),
-])
-def test_equity_is_not_scored_without_its_data(road: dict, facilities: dict, missing: str) -> None:
-    with pytest.raises(ValueError, match=missing):
-        calculate_equity_score(road, facilities)
-
-
-def test_a_search_that_found_nothing_scores_zero_access() -> None:
-    assert calculate_equity_score({"total_length_km": 10}, {"total_count": 0})["facility_access_index"] == 0
-
+# --- facilities ---------------------------------------------------------------------------------
 
 def test_a_facility_search_without_a_place_is_refused() -> None:
     with pytest.raises(ValueError, match="bbox"):
