@@ -36,6 +36,7 @@ from engine.inputs import (
     appraisal_inputs, describe_old_road_upkeep, known_road_length_km, surface_from_record, voc_without_project,
 )
 from engine.traffic import describe_congestion
+from output.results_screen import equity_card, key_figures, metric_card, result_charts, verdict_badge
 from video.datasets import scan_datasets
 
 # Pre-scan video datasets at startup
@@ -98,21 +99,6 @@ print(
 # ============================================================
 # Helpers
 # ============================================================
-
-def _metric_card(title: str, value: str, color: str = "primary") -> html.Div:
-    """Build a small metric display using TARA CSS classes."""
-    css_class = {
-        "success": "positive",
-        "danger": "negative",
-        "warning": "warning",
-        "info": "info",
-        "primary": "",
-    }.get(color, "")
-    return html.Div([
-        html.Div(title, className="tara-metric-label"),
-        html.Div(value, className=f"tara-metric-value {css_class}"),
-    ], className="tara-metric")
-
 
 def _make_serializable(obj):
     """Make an object JSON-serializable for dcc.Store."""
@@ -1213,11 +1199,11 @@ def run_video_pipeline(n_clicks, force_reanalyse, video_path_input, gpx_path_inp
             dbc.Alert([html.Div(w) for w in result["warnings"]], color="warning", className="py-2")
             if result.get("warnings") else None,
             html.Div([
-                _metric_card("Avg IRI", f"{summary.get('average_iri', '?')} m/km", "info"),
-                _metric_card("Surface", summary.get("dominant_surface", "?").title(), "primary"),
-                _metric_card("Condition", summary.get("dominant_condition", "?").title(),
+                metric_card("Avg IRI", f"{summary.get('average_iri', '?')} m/km", "info"),
+                metric_card("Surface", summary.get("dominant_surface", "?").title(), "primary"),
+                metric_card("Condition", summary.get("dominant_condition", "?").title(),
                              "success" if summary.get("dominant_condition") == "good" else "warning"),
-                _metric_card("Frames", str(summary.get("total_frames_assessed", 0)), "primary"),
+                metric_card("Frames", str(summary.get("total_frames_assessed", 0)), "primary"),
             ], className="tara-metric-row"),
             condition_bar,
             html.Small(f"Distress: {distress_str}", className="text-muted d-block mb-2"),
@@ -1637,9 +1623,6 @@ def run_cba_callback(
 ):
     from engine.cba import run_cba
     from engine.equity import calculate_equity_score
-    from output.charts import (
-        create_waterfall_chart, create_cashflow_chart, create_traffic_growth_chart,
-    )
 
     try:
         cba_inputs = appraisal_inputs(
@@ -1655,8 +1638,6 @@ def run_cba_callback(
             dbc.Alert(str(e), color="warning"),
             no_update, no_update, no_update, no_update, no_update,
         )
-    road_length = cba_inputs["road_length_km"]
-    discount_rate = cba_inputs["discount_rate"]
 
     # A smoother road costs its users less, so the project saves them less
     iri = (condition_data or {}).get("iri")
@@ -1684,174 +1665,18 @@ def run_cba_callback(
     except ValueError as e:
         equity_ui = dbc.Alert(f"{str(e).capitalize()}.", color="info")
 
-    s = cba_results.get("summary", {})
-    viable = s.get("economically_viable", False)
-    verdict_cls = "tara-verdict viable" if viable else "tara-verdict not-viable"
-    verdict_text = "ECONOMICALLY VIABLE" if viable else "NOT ECONOMICALLY VIABLE"
-
-    npv_color = "positive" if cba_results.get("npv", 0) > 0 else "negative"
-    eirr_color = "positive" if (s.get("eirr_pct") or 0) > discount_rate * 100 else "warning"
-    bcr_color = "positive" if cba_results.get("bcr", 0) > 1 else "negative"
-
-    metric_row = html.Div([
-        _metric_card("NPV (Net Present Value)", f"${cba_results.get('npv', 0):,.0f}", "success" if npv_color == "positive" else "danger"),
-        _metric_card("EIRR (Economic Internal Rate of Return)", f"{s.get('eirr_pct', 'N/A')}%", "success" if eirr_color == "positive" else "warning"),
-        _metric_card("BCR (Benefit-Cost Ratio)", f"{cba_results.get('bcr', 0):.2f}", "success" if bcr_color == "positive" else "danger"),
-        _metric_card("FYRR (First Year Rate of Return)", f"{s.get('fyrr_pct', 'N/A')}%", "info"),
-    ], className="metric-cards-row")
-
-    verdict_badge = html.Div(verdict_text, className=verdict_cls)
-
-    # Charts
-    charts_ui = html.Div()
-    try:
-        waterfall = create_waterfall_chart(cba_results)
-        cashflow = create_cashflow_chart(cba_results)
-        traffic = create_traffic_growth_chart(cba_results)
-        chart_children = [
-            html.Div(
-                dcc.Graph(figure=waterfall, config={"displayModeBar": False}),
-                className="chart-container",
-            ),
-            html.Div(
-                dcc.Graph(figure=cashflow, config={"displayModeBar": False}),
-                className="chart-container",
-            ),
-            html.Div(
-                dcc.Graph(figure=traffic, config={"displayModeBar": False}),
-                className="chart-container",
-            ),
-        ]
-
-        # Deterioration chart (IRI forecast)
-        try:
-            from engine.deterioration import (
-                create_deterioration_chart, get_deterioration_summary,
-                generate_narrative as deterioration_narrative_fn, SURFACE_MAP,
-            )
-            # Extract IRI and surface from condition data
-            det_iri = None
-            det_surface = None
-            if condition_data:
-                det_iri = condition_data.get("iri") or condition_data.get("overall_iri_estimate")
-                if isinstance(det_iri, dict):
-                    det_iri = det_iri.get("mid") or det_iri.get("max")
-                raw_surface = condition_data.get("surface_type", "")
-                if isinstance(raw_surface, str):
-                    det_surface = SURFACE_MAP.get(raw_surface.lower())
-
-            if det_surface is None or not isinstance(det_iri, (int, float)):
-                chart_children.append(dbc.Alert(
-                    "No deterioration forecast: the road's roughness or surface type is not known.", color="info"))
-            else:
-                road_name = ""
-                if road_data:
-                    road_name = road_data.get("name") or road_data.get("road_name") or "Road"
-                det_fig = create_deterioration_chart(
-                    iri_current=float(det_iri),
-                    surface_type=det_surface,
-                    adt=float(adt),
-                    analysis_period=analysis_period,
-                    construction_years=construction_years,
-                    base_year=base_year,
-                    road_name=road_name,
-                )
-                chart_children.append(
-                    html.Div(
-                        dcc.Graph(figure=det_fig, config={"displayModeBar": False}),
-                        className="chart-container",
-                    )
-                )
-                # Store summary and narrative in cba_results for PDF report
-                det_summary = get_deterioration_summary(
-                    iri_current=float(det_iri),
-                    surface_type=det_surface,
-                    adt=float(adt),
-                    analysis_period=analysis_period,
-                    construction_years=construction_years,
-                    road_name=road_name,
-                    road_length_km=road_length,
-                )
-                cba_results["deterioration_summary"] = det_summary
-                cba_results["deterioration_narrative"] = deterioration_narrative_fn(det_summary)
-        except Exception as e:
-            chart_children.append(dbc.Alert(f"No deterioration forecast: {e}", color="danger"))
-
-        charts_ui = html.Div(chart_children)
-    except Exception as e:
-        charts_ui = dbc.Alert(f"The charts could not be drawn: {e}", color="danger")
-
-    # Equity card with non-population inputs only
     if equity_results:
-        eq_score = equity_results.get("overall_score", 0)
-        if eq_score <= 25:
-            eq_label = "Critical \u2014 this corridor urgently needs investment"
-        elif eq_score <= 50:
-            eq_label = "High need \u2014 significant infrastructure gaps"
-        elif eq_score <= 75:
-            eq_label = "Moderate \u2014 some gaps remain"
-        else:
-            eq_label = "Well-served \u2014 meets most user needs"
-
-        equity_children = [
-            html.H6("Equity Assessment"),
-            html.Small(
-                "Population-based equity metrics are deferred pending a verified Uganda population methodology.",
-                className="text-muted d-block mb-2",
-            ),
-        ]
-
-        # Row 1: Composite score bar
-        equity_children.extend([
-            dbc.Progress(
-                value=eq_score,
-                label=f"{eq_score}/100",
-                color="success" if eq_score >= 60 else "warning",
-                className="mb-1", style={"height": "24px"},
-            ),
-            html.Small(eq_label, className="text-muted d-block mb-2"),
-        ])
-
-        # Row 2: Sub-index breakdown
-        def _idx_color(v):
-            if v >= 70:
-                return "#2d5f4a"
-            elif v < 40:
-                return "#a83a2f"
-            return "#9a6b2f"
-
-        indices = [
-            ("Accessibility", equity_results.get("accessibility_index", 0), "70%"),
-            ("Facility Access", equity_results.get("facility_access_index", 0), "30%"),
-        ]
-        idx_rows = []
-        for name, val, weight in indices:
-            idx_rows.append(html.Div([
-                html.Span(name, style={"flex": "1", "fontSize": "0.8rem"}),
-                html.Span(f"{val}/100", style={
-                    "fontFamily": "'DM Mono', monospace", "fontWeight": "600",
-                    "color": _idx_color(val), "fontSize": "0.8rem", "width": "55px",
-                    "textAlign": "right",
-                }),
-                html.Span(weight, style={
-                    "fontSize": "0.72rem", "color": "#999", "width": "30px",
-                    "textAlign": "right",
-                }),
-            ], style={"display": "flex", "alignItems": "center", "gap": "6px", "padding": "2px 0"}))
-
-        equity_children.append(html.Div(idx_rows, style={
-            "borderTop": "1px solid #dee2e6", "paddingTop": "6px",
-        }))
-
-        equity_ui = dbc.Card(dbc.CardBody(equity_children), className="mb-3")
+        equity_ui = equity_card(equity_results)
+    charts_ui = result_charts(cba_results, cba_inputs, condition_data, road_data)
+    badge, figures = verdict_badge(cba_results), key_figures(cba_results)
 
     congestion = describe_congestion(cba_results["traffic_forecast"])
     left_result = html.Div([
-        verdict_badge, metric_row,
+        badge, figures,
         html.P(describe_old_road_upkeep(cba_results["old_road_upkeep"]), className="text-muted"),
         dbc.Alert(congestion, color="warning") if congestion else None,
     ])
-    right_panel = html.Div([metric_row, verdict_badge, equity_ui, charts_ui])
+    right_panel = html.Div([figures, badge, equity_ui, charts_ui])
 
     return (
         left_result,
@@ -1985,11 +1810,11 @@ def update_sensitivity(cost_chg, traffic_chg, growth_chg,
     ns = new.get("summary", {})
 
     comparison = html.Div([
-        _metric_card("Adjusted NPV", f"${new_npv:,.0f}", dc),
-        _metric_card("NPV Change", f"${delta:+,.0f}", dc),
-        _metric_card("Adjusted BCR", f"{new.get('bcr', 0):.2f}",
+        metric_card("Adjusted NPV", f"${new_npv:,.0f}", dc),
+        metric_card("NPV Change", f"${delta:+,.0f}", dc),
+        metric_card("Adjusted BCR", f"{new.get('bcr', 0):.2f}",
                      "success" if new.get("bcr", 0) > 1 else "danger"),
-        _metric_card("Adjusted EIRR", f"{ns.get('eirr_pct', 'N/A')}%", "info"),
+        metric_card("Adjusted EIRR", f"{ns.get('eirr_pct', 'N/A')}%", "info"),
     ], className="metric-cards-row")
     return comparison, no_update
 
