@@ -22,7 +22,8 @@ from PIL import Image
 from condition.views import check_budget
 from config.parameters import PHOTO_MAX_FAILED_SHARE, PHOTO_MAX_TOKENS, PHOTO_VISION_MODEL
 
-MEDIA_TYPES = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp", "GIF": "image/gif"}
+# MPO is Pillow's name for a JPEG that holds a second picture, as many phones write; its bytes are a JPEG
+MEDIA_TYPES = {"JPEG": "image/jpeg", "MPO": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp", "GIF": "image/gif"}
 
 ANSWER_SCHEMA = {
     "type": "object",

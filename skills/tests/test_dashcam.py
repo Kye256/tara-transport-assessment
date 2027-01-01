@@ -142,6 +142,16 @@ def test_photo_is_sent_byte_for_byte_with_its_real_type(tmp_path, claude):
     assert image["transformations"] == {"oversized_image": "error"}
 
 
+def test_phone_jpeg_holding_a_second_picture_is_sent_as_jpeg(tmp_path, claude):
+    path = tmp_path / "phone.jpg"
+    picture = Image.new("RGB", (640, 480), "grey")
+    picture.save(path, "MPO", save_all=True, append_images=[picture.copy()])
+    assert Image.open(path).format == "MPO"  # what Pillow calls such a JPEG
+    claude.replies = [_reply(GOOD)]
+    assert _run(str(path))["found"]
+    assert claude.requests[0]["messages"][0]["content"][0]["source"]["media_type"] == "image/jpeg"
+
+
 def test_unreadable_files_are_named(tmp_path, claude):
     bad = tmp_path / "bad"
     bad.write_bytes(b"nothing")
