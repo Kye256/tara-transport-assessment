@@ -94,6 +94,7 @@ def _deterioration_chart(cba_results: dict, cba_inputs: dict, condition_data: Op
         construction_years=cba_inputs["construction_years"],
         base_year=cba_inputs["base_year"],
         road_name=road_name,
+        new_road=cba_results["new_road"],
     )
     # Store summary and narrative in cba_results for PDF report
     det_summary = get_deterioration_summary(
@@ -104,6 +105,7 @@ def _deterioration_chart(cba_results: dict, cba_inputs: dict, condition_data: Op
         construction_years=cba_inputs["construction_years"],
         road_name=road_name,
         road_length_km=cba_inputs["road_length_km"],
+        new_road=cba_results["new_road"],
     )
     cba_results["deterioration_summary"] = det_summary
     cba_results["deterioration_narrative"] = deterioration_narrative_fn(det_summary)

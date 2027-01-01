@@ -11,7 +11,8 @@ from engine.traffic import describe_congestion
 from output import charts, report
 from output.report import generate_report_markdown, generate_report_pdf
 
-BASE = {"base_adt": 3000, "growth_rate": 0.035, "road_length_km": 10, "construction_cost_total": 8e6}
+BASE = {"base_adt": 3000, "growth_rate": 0.035, "road_length_km": 10, "construction_cost_total": 8e6,
+        "finished_surface": "sealed"}
 VIDEO = {"source": "video_pipeline", "surface_type": "paved", "sections": [{"length_km": 1.5}]}
 
 

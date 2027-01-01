@@ -73,6 +73,7 @@ def run_sensitivity_analysis(
 
     return {
         "base_case": _figures(base_result),
+        "new_road": base_result["new_road"],
         "single_variable": single_variable_results,
         "switching_values": switching_values,
         "scenarios": scenarios,

@@ -103,6 +103,9 @@ MAINTENANCE_COSTS = {
     },
 }
 
+# What the road can be after the works: a person says which on each appraisal. A gravel road has no standard values.
+FINISHED_SURFACES = ("sealed", "gravel")
+
 # Construction cost benchmarks (USD/km) — for validation
 CONSTRUCTION_COST_BENCHMARKS = {
     "gravel_to_paved_rural": {"low": 250000, "typical": 400000, "high": 600000},

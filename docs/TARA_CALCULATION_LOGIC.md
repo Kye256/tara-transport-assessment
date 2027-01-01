@@ -105,6 +105,12 @@ The biggest benefit stream. VOC includes fuel, tyres, oil, maintenance, deprecia
 | HGV | 0.280 | 30% |
 | Semi-trailers | 0.480 | 30% |
 
+**Finished road, as built:** the person says whether it will be sealed or gravel, and the report states it. The "with
+project" rates and the upkeep here are a sealed road's. For a gravel road the person gives the average roughness it will
+be kept at, its routine upkeep, and the cost and years between regravelling. Vehicle and time costs are then read off a
+straight line between the smooth (IRI 4) and the very rough (IRI 14) road, for today and for the finished road. No saving
+in accidents is counted, new trips follow the saving in cost, and the capacity is a gravel road's.
+
 **Annual VOC Saving for a section:**
 For each vehicle class c, in year t:
 ```

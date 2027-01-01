@@ -9,7 +9,8 @@ from agent.tools import TOOL_DEFINITIONS, execute_tool
 from config.parameters import EOCK
 from engine.cba import run_cba
 
-ROAD = {"road_length_km": 10, "construction_cost_total": 8_000_000, "base_adt": 3000, "growth_rate": 0.035}
+ROAD = {"road_length_km": 10, "construction_cost_total": 8_000_000, "base_adt": 3000, "growth_rate": 0.035,
+        "finished_surface": "sealed"}
 UPKEEP = {"old_road_routine_per_km_year": 2560, "old_road_repair_per_km": 0}
 
 
@@ -47,7 +48,8 @@ def test_equity_without_a_facility_search_is_an_error():
 def test_sensitivity_uses_the_requested_discount_rate():
     """The chat's sensitivity base case is the appraisal it follows."""
     inputs = {"base_adt": 3000, "growth_rate": 0.035, "road_length_km": 10, "construction_cost_total": 8e6,
-              "construction_years": 3, "analysis_period": 20, "discount_rate": 0.10} | UPKEEP
+              "construction_years": 3, "analysis_period": 20, "discount_rate": 0.10,
+              "finished_surface": "sealed"} | UPKEEP
     appraisal = execute_tool("run_cba", inputs)["_full_result"]
     sensitivity = execute_tool("run_sensitivity", inputs)
     assert sensitivity["result"]["base_case"]["npv"] == pytest.approx(appraisal["npv"])
@@ -98,7 +100,8 @@ def test_the_analysis_period_can_be_chosen(name):
 def test_a_longer_period_reaches_the_appraisal_and_its_sensitivity():
     inputs = ROAD | {"analysis_period": 30}
     appraisal = execute_tool("run_cba", inputs)
-    assert appraisal["_full_result"]["npv"] == pytest.approx(run_cba(**ROAD, analysis_period=30)["npv"])
+    engine_inputs = {key: value for key, value in ROAD.items() if key != "finished_surface"}
+    assert appraisal["_full_result"]["npv"] == pytest.approx(run_cba(**engine_inputs, analysis_period=30)["npv"])
     assert appraisal["result"]["analysis_period"] == 30
     assert execute_tool("run_sensitivity", inputs)["result"]["base_case"]["npv"] == pytest.approx(appraisal["_full_result"]["npv"])
     assert len(execute_tool("forecast_traffic", inputs)["_full_result"]["yearly"]) == 33

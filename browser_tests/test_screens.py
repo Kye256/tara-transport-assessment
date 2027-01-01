@@ -156,6 +156,13 @@ def enter_growth(page: Page, rate: str = "3.5") -> None:
     page.fill("#growth-rate-input", rate)
 
 
+def choose_finish(page: Page, surface: str = "sealed") -> None:
+    """Step 4: the finished road's surface starts empty and Next waits for it."""
+    assert page.input_value("#finished-surface-select") == ""
+    expect(page.locator("#next-btn")).to_be_disabled()
+    page.select_option("#finished-surface-select", surface)
+
+
 def figures(text: str) -> dict[str, float]:
     """NPV, EIRR and BCR as written on a screen or in a report."""
     text = " ".join(text.split())
@@ -208,6 +215,7 @@ def test_unsealed_road_from_start_to_report(page):
     go_next(page)
     enter_growth(page)
     go_next(page)
+    choose_finish(page)
     go_next(page)
     screen = results(page)
     assert screen["npv"] > 0 and screen["bcr"] > 1
@@ -225,6 +233,7 @@ def test_sealed_road_in_good_condition_is_not_worth_rebuilding(page):
     enter_growth(page)
     go_next(page)
     page.fill("#total-cost-input", "8000000")
+    choose_finish(page)
     go_next(page)
     screen = results(page)
     assert screen["npv"] < 0 and screen["bcr"] < 1
@@ -241,6 +250,7 @@ def test_saved_video_from_start_to_report(page):
     enter_growth(page)
     go_next(page)
     expect(page.locator("#cost-per-km-display")).to_contain_text("800,000")
+    choose_finish(page)
     go_next(page)
     pdf = check_report_agrees(page, results(page))
     assert "Dashcam survey" in pdf
@@ -253,6 +263,7 @@ def test_an_empty_field_is_asked_for(page):
     expect(page.locator("#traffic-warnings")).to_contain_text("Enter the traffic growth rate")
     enter_growth(page, "0")
     go_next(page)
+    choose_finish(page)
     page.fill("#total-cost-input", "")
     expect(page.locator("#next-btn")).to_be_disabled()
     page.fill("#total-cost-input", "8000000")
@@ -271,6 +282,7 @@ def test_a_big_repair_of_the_old_road_is_asked_for_and_reported(page):
     enter_growth(page)
     go_next(page)
     assert page.input_value("#old-road-repair-input") == ""
+    choose_finish(page)
     go_next(page)
     before = results(page)
     expect(page.locator("#cba-results-area")).to_contain_text("no big repair")
@@ -293,6 +305,7 @@ def test_changing_an_input_removes_the_old_result(page):
     go_next(page)
     enter_growth(page)
     go_next(page)
+    choose_finish(page)
     go_next(page)
     before = results(page)
     go_back(page)
@@ -301,3 +314,31 @@ def test_changing_an_input_removes_the_old_result(page):
     expect(page.locator("#cba-results-area")).to_contain_text("Run the economic analysis")
     expect(page.locator("#next-btn")).to_be_disabled()
     assert results(page)["npv"] < before["npv"]
+
+
+def test_a_gravel_finish_asks_for_its_figures_and_is_reported(page):
+    choose_road(page, "Unsealed test road")
+    enter_condition(page, "gravel", "poor")
+    go_next(page)
+    enter_growth(page)
+    go_next(page)
+    expect(page.locator("#gravel-iri-input")).to_be_hidden()
+    choose_finish(page)
+    go_next(page)
+    sealed = results(page)
+    go_back(page)
+    page.select_option("#finished-surface-select", "gravel")
+    page.fill("#gravel-iri-input", "7")
+    page.fill("#gravel-routine-input", "1500")
+    page.fill("#regravel-cost-input", "20000")
+    go_next(page)
+    page.click("#run-cba-btn")
+    expect(page.locator("#cba-results-area")).to_contain_text("years between regravelling")
+    go_back(page)
+    page.fill("#regravel-every-input", "5")
+    go_next(page)
+    gravel = results(page)
+    assert gravel["npv"] < sealed["npv"]
+    report = " ".join(check_report_agrees(page, gravel).split())
+    assert "Finished road: gravel, kept at an average IRI of 7 m/km" in report and "$20,000 per km every 5 years" in report
+    assert re.search(r"Average IRI once open [67]\.\d m/km", report)

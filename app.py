@@ -35,7 +35,8 @@ from config.parameters import (
     RECENT_ECONOMIC_GROWTH_URL,
 )
 from engine.inputs import (
-    appraisal_inputs, describe_old_road_upkeep, known_road_length_km, surface_from_record, voc_without_project,
+    ROUGH_IRI, SMOOTH_IRI,
+    appraisal_inputs, describe_new_road, describe_old_road_upkeep, known_road_length_km, surface_from_record,
 )
 from engine.traffic import describe_congestion
 from output.results_screen import equity_card, key_figures, metric_card, result_charts, verdict_badge
@@ -422,6 +423,39 @@ def build_step4():
                           value=BASE_YEAR, min=2020, max=2035, step=1),
             ], md=6),
         ], className="mb-3"),
+        html.H6("The finished road", className="tara-heading"),
+        dbc.Row([
+            dbc.Col([
+                dbc.Label("Surface after the works"),
+                dbc.Select(id="finished-surface-select", placeholder="Choose sealed or gravel", options=[
+                    {"label": "Sealed", "value": "sealed"}, {"label": "Gravel", "value": "gravel"}]),
+                html.Small("Needed. It decides what road users save, the upkeep and the roughness forecast.",
+                           className="tara-helper-text"),
+            ], md=6),
+        ], className="mb-3"),
+        html.Div([
+            html.P("A gravel road has no standard values here, so all four are needed.", className="text-muted"),
+            dbc.Row([
+                dbc.Col([
+                    dbc.Label("Average roughness it will be kept at (IRI, m/km)"),
+                    dbc.Input(id="gravel-iri-input", type="number", min=2, max=24, step=0.1),
+                    html.Small(f"Road users are counted as on a smooth road at {SMOOTH_IRI:g} or below "
+                               f"and on a very rough one at {ROUGH_IRI:g} or above.", className="tara-helper-text"),
+                ], md=6),
+                dbc.Col([
+                    dbc.Label("Routine upkeep, such as grading (USD per km a year)"),
+                    dbc.Input(id="gravel-routine-input", type="number", min=0, step=10),
+                ], md=6),
+                dbc.Col([
+                    dbc.Label("Cost of each regravelling (USD per km)"),
+                    dbc.Input(id="regravel-cost-input", type="number", min=0, step=100),
+                ], md=6),
+                dbc.Col([
+                    dbc.Label("Years between regravellings"),
+                    dbc.Input(id="regravel-every-input", type="number", min=1, max=40, step=1),
+                ], md=6),
+            ], className="mb-3"),
+        ], id="gravel-road-inputs", style={"display": "none"}),
         html.H6("The old road if nothing is built", className="tara-heading"),
         html.P("The project saves this money, so a big repair here makes the project look better. "
                "Enter one only if it is really expected, such as regravelling or an overlay. "
@@ -1345,9 +1379,10 @@ def run_video_pipeline(n_clicks, force_reanalyse, video_path_input, gpx_path_inp
     Input("total-adt-input", "value"),
     Input("growth-rate-input", "value"),
     Input("total-cost-input", "value"),
+    Input("finished-surface-select", "value"),
     Input("results-store", "data"),
 )
-def gate_next_button(current_step, road_data, condition_data, adt, growth, cost, results):
+def gate_next_button(current_step, road_data, condition_data, adt, growth, cost, finished_surface, results):
     """Whether Next is off. Only this sets it: with two, the slower answer won and could open a step too early."""
     if current_step == 1:
         return True  # Always disabled on step 1 (use Begin Analysis)
@@ -1356,7 +1391,7 @@ def gate_next_button(current_step, road_data, condition_data, adt, growth, cost,
     elif current_step == 3:
         return not (adt and adt > 0) or growth is None  # 0 is an answer
     elif current_step == 4:
-        return not (cost and cost > 0)
+        return not (cost and cost > 0 and finished_surface)
     elif current_step == 5:
         return not results
     return current_step >= 7  # nothing after the report
@@ -1560,6 +1595,17 @@ def show_class_traffic(adt: float | None, shares: list[float | None]) -> list[st
     return [f"{adt * (share or 0) / total:,.0f}" for share in shares]
 
 
+# --- Step 4: What a gravel finish needs ---
+
+@callback(
+    Output("gravel-road-inputs", "style"),
+    Input("finished-surface-select", "value"),
+)
+def show_gravel_inputs(finished_surface: str | None) -> dict[str, str]:
+    """Show the gravel road's questions only when the finished road is gravel."""
+    return {} if finished_surface == "gravel" else {"display": "none"}
+
+
 # --- Step 5: Clear results that no longer match the inputs ---
 
 @callback(
@@ -1587,6 +1633,11 @@ def show_class_traffic(adt: float | None, shares: list[float | None]) -> list[st
     Input("old-road-repair-input", "value"),
     Input("old-road-repair-year-input", "value"),
     Input("old-road-repair-every-input", "value"),
+    Input("finished-surface-select", "value"),
+    Input("gravel-iri-input", "value"),
+    Input("gravel-routine-input", "value"),
+    Input("regravel-cost-input", "value"),
+    Input("regravel-every-input", "value"),
     prevent_initial_call=True,
 )
 def clear_old_results(*_changed: object) -> tuple:
@@ -1620,6 +1671,11 @@ def clear_old_results(*_changed: object) -> tuple:
     State("old-road-repair-input", "value"),
     State("old-road-repair-year-input", "value"),
     State("old-road-repair-every-input", "value"),
+    State("finished-surface-select", "value"),
+    State("gravel-iri-input", "value"),
+    State("gravel-routine-input", "value"),
+    State("regravel-cost-input", "value"),
+    State("regravel-every-input", "value"),
     State("video-condition-store", "data"),
     prevent_initial_call=True,
 )
@@ -1629,6 +1685,7 @@ def run_cba_callback(
     total_cost, construction_years,
     discount_rate_pct, analysis_period, base_year,
     old_road_routine, repair_per_km, repair_year, repair_every_years,
+    finished_surface, gravel_iri, gravel_routine, regravel_per_km, regravel_every_years,
     video_data,
 ):
     from engine.cba import run_cba
@@ -1642,17 +1699,15 @@ def run_cba_callback(
             analysis_period=analysis_period, base_year=base_year,
             old_road_routine=old_road_routine, repair_per_km=repair_per_km, repair_year=repair_year,
             repair_every_years=repair_every_years,
+            finished_surface=finished_surface, gravel_iri=gravel_iri, gravel_routine=gravel_routine,
+            regravel_per_km=regravel_per_km, regravel_every_years=regravel_every_years,
+            iri=(condition_data or {}).get("iri"),
         )
     except ValueError as e:
         return (
             dbc.Alert(str(e), color="warning"),
             no_update, no_update, no_update, no_update, no_update,
         )
-
-    # A smoother road costs its users less, so the project saves them less
-    iri = (condition_data or {}).get("iri")
-    if iri is not None:
-        cba_inputs["voc_without"] = voc_without_project(iri)
 
     try:
         cba_results = run_cba(**cba_inputs)
@@ -1683,6 +1738,7 @@ def run_cba_callback(
     congestion = describe_congestion(cba_results["traffic_forecast"])
     left_result = html.Div([
         badge, figures,
+        html.P(describe_new_road(cba_results["new_road"]), className="text-muted"),
         html.P(describe_old_road_upkeep(cba_results["old_road_upkeep"]), className="text-muted"),
         dbc.Alert(congestion, color="warning") if congestion else None,
     ])

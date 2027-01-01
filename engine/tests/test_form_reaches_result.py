@@ -21,7 +21,7 @@ def app():
 def appraise(app):
     def run(condition):
         outputs = app.run_cba_callback(1, ROAD, None, condition, 3000, 3.5, [45, 25, 20, 10],
-                                       8_000_000, 3, 12, 20, 2026, 2560, None, None, None, None)
+                                       8_000_000, 3, 12, 20, 2026, 2560, None, None, None, "sealed", None, None, None, None, None)
         return outputs[1]
     return run
 
@@ -63,15 +63,15 @@ def test_surface_and_condition_start_empty_and_next_waits(app):
     for name in ("surface-type-select", "condition-rating-select"):
         assert getattr(component(step, name), "value", None) is None
     assert app.store_manual_condition("gravel", None, None) is None
-    assert app.gate_next_button(2, ROAD, None, None, None, None, None) is True
+    assert app.gate_next_button(2, ROAD, None, None, None, None, None, None) is True
 
 
 def test_only_one_rule_decides_whether_next_is_on(app):
     rules = [k for k in app.app.callback_map | dash._callback.GLOBAL_CALLBACK_MAP if "next-btn.disabled" in k]
     assert len(rules) == 1
-    assert app.gate_next_button(5, ROAD, {"source": "manual"}, 3000, 3.5, 5_000_000, None) is True
-    assert app.gate_next_button(6, ROAD, None, None, None, None, None) is False
-    assert app.gate_next_button(7, ROAD, None, None, None, None, {"npv": 1}) is True
+    assert app.gate_next_button(5, ROAD, {"source": "manual"}, 3000, 3.5, 5_000_000, "sealed", None) is True
+    assert app.gate_next_button(6, ROAD, None, None, None, None, None, None) is False
+    assert app.gate_next_button(7, ROAD, None, None, None, None, None, {"npv": 1}) is True
 
 
 def test_every_box_on_the_traffic_step_is_read_by_the_app(app):
@@ -92,14 +92,23 @@ def test_growth_starts_empty_and_is_asked_for(app):
     assert getattr(component(app.build_step3(), "growth-rate-input"), "value", None) is None
     step = str(app.build_step3())
     assert "6.3%" in step and "worldbank.org" in step
-    assert app.gate_next_button(3, ROAD, None, 3000, None, None, None) is True
-    assert app.gate_next_button(3, ROAD, None, 3000, 0, None, None) is False  # no growth is an answer
+    assert app.gate_next_button(3, ROAD, None, 3000, None, None, None, None) is True
+    assert app.gate_next_button(3, ROAD, None, 3000, 0, None, None, None) is False  # no growth is an answer
     assert "growth rate" in str(app.validate_traffic(3000, None))
     assert "growth rate" not in str(app.validate_traffic(3000, 0))
 
 
+def test_the_finished_surface_starts_empty_and_gravel_asks_for_more(app):
+    step = app.build_step4()
+    for name in ("finished-surface-select", "gravel-iri-input", "gravel-routine-input", "regravel-cost-input", "regravel-every-input"):
+        assert getattr(component(step, name), "value", None) is None
+    assert app.gate_next_button(4, ROAD, None, 3000, 3.5, 5_000_000, None, None) is True
+    assert app.gate_next_button(4, ROAD, None, 3000, 3.5, 5_000_000, "gravel", None) is False
+    assert app.show_gravel_inputs("gravel") == {} and app.show_gravel_inputs("sealed") == {"display": "none"}
+
+
 def test_changing_an_input_clears_the_old_results(app):
-    cleared = app.clear_old_results(*[None] * 16)
+    cleared = app.clear_old_results(*[None] * 21)
     assert all(value is None for value in cleared[:5])
     assert "Run" in str(cleared[5])
     entry = next(v for k, v in (app.app.callback_map | dash._callback.GLOBAL_CALLBACK_MAP).items()
@@ -108,7 +117,9 @@ def test_changing_an_input_clears_the_old_results(app):
     for name in ("road-data-store", "facilities-data-store", "condition-store", "video-condition-store", "total-adt-input",
                  "growth-rate-input", "traffic-pct", "total-cost-input", "construction-years-input",
                  "discount-rate-input", "analysis-period-input", "base-year-input", "old-road-routine-input",
-                 "old-road-repair-input", "old-road-repair-year-input", "old-road-repair-every-input"):
+                 "old-road-repair-input", "old-road-repair-year-input", "old-road-repair-every-input",
+                 "finished-surface-select", "gravel-iri-input", "gravel-routine-input", "regravel-cost-input",
+                 "regravel-every-input"):
         assert name in watched
 
 
@@ -134,7 +145,7 @@ def test_a_huge_request_is_refused(app):
 
 def _result_screen(app, traffic):
     return str(app.run_cba_callback(1, ROAD, None, None, traffic, 3.5, [45, 25, 20, 10],
-                                    8_000_000, 3, 12, 20, 2026, 2560, None, None, None, None)[0])
+                                    8_000_000, 3, 12, 20, 2026, 2560, None, None, None, "sealed", None, None, None, None, None)[0])
 
 
 def test_the_result_screen_says_when_the_road_fills_up(app):
@@ -147,7 +158,7 @@ def test_a_chart_that_fails_is_said(app, monkeypatch):
         raise RuntimeError("no fonts")
     monkeypatch.setattr("output.charts.create_waterfall_chart", fail)
     right = app.run_cba_callback(1, ROAD, None, None, 3000, 3.5, [45, 25, 20, 10],
-                                 8_000_000, 3, 12, 20, 2026, 2560, None, None, None, None)[2]
+                                 8_000_000, 3, 12, 20, 2026, 2560, None, None, None, "sealed", None, None, None, None, None)[2]
     assert "no fonts" in str(right)
 
 
@@ -155,7 +166,7 @@ def test_the_interpretation_is_given_the_congestion(app, appraise, monkeypatch):
     asked = []
     monkeypatch.setattr("agent.orchestrator.process_message_sync", lambda agent, prompt: asked.append(prompt) or ("Fine.", agent, []))
     busy = app.run_cba_callback(1, ROAD, None, None, 6000, 3.5, [45, 25, 20, 10],
-                                8_000_000, 3, 12, 20, 2026, 2560, None, None, None, None)[1]
+                                8_000_000, 3, 12, 20, 2026, 2560, None, None, None, "sealed", None, None, None, None, None)[1]
     assert app.ai_interpretation(1, busy, None, ROAD)["text"] == "Fine."
     assert "Traffic passes the road's capacity" in asked[0]
 
