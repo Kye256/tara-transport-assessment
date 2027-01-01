@@ -27,6 +27,8 @@ from config.parameters import (
     MAINTENANCE_COSTS,
     RECENT_ECONOMIC_GROWTH,
     RECENT_ECONOMIC_GROWTH_SOURCE,
+    ROAD_CAPACITY,
+    ROAD_TYPE_LABELS,
 )
 
 
@@ -157,6 +159,11 @@ TOOL_DEFINITIONS = [
             "type": "object",
             "properties": {
                 **OLD_ROAD_UPKEEP,
+                "road_type": {
+                    "type": "string",
+                    "enum": list(ROAD_TYPE_LABELS),
+                    "description": "Lanes of the finished road; benefits stop at its capacity (default: two_lane_paved)",
+                },
                 "road_length_km": {
                     "type": "number",
                     "description": "Road length in km",
@@ -203,6 +210,11 @@ TOOL_DEFINITIONS = [
             "type": "object",
             "properties": {
                 **OLD_ROAD_UPKEEP,
+                "road_type": {
+                    "type": "string",
+                    "enum": list(ROAD_TYPE_LABELS),
+                    "description": "Lanes of the finished road; benefits stop at its capacity (default: two_lane_paved)",
+                },
                 "road_length_km": {
                     "type": "number",
                     "description": "Road length in km",
@@ -410,6 +422,8 @@ def _assumed(tool_input: dict, *, discounted: bool = True) -> str:
         used.append(f"routine upkeep of the old road ${MAINTENANCE_COSTS['without_project']['routine_annual']:,} per km a year")
     if discounted and tool_input.get("old_road_repair_per_km") is None:
         used.append("no big repair of the old road if nothing is built")
+    if tool_input.get("road_type") is None:
+        used.append(f"two lanes, which carry {ROAD_CAPACITY['two_lane_paved']:,} vehicles a day")
     if tool_input.get("construction_years") is None:
         used.append(f"construction period {DEFAULT_CONSTRUCTION_YEARS} years")
     if tool_input.get("analysis_period") is None:
@@ -554,6 +568,7 @@ def _exec_run_cba(tool_input: dict) -> dict:
         construction_years=tool_input.get("construction_years", DEFAULT_CONSTRUCTION_YEARS),
         analysis_period=tool_input.get("analysis_period", ANALYSIS_PERIOD),
         discount_rate=tool_input.get("discount_rate", EOCK),
+        road_type=tool_input.get("road_type", "two_lane_paved"),
         maintenance_without=_old_road_upkeep(tool_input),
     )
 
@@ -584,6 +599,7 @@ def _exec_run_sensitivity(tool_input: dict) -> dict:
         "construction_years": tool_input.get("construction_years", DEFAULT_CONSTRUCTION_YEARS),
         "analysis_period": tool_input.get("analysis_period", ANALYSIS_PERIOD),
         "discount_rate": tool_input.get("discount_rate", EOCK),
+        "road_type": tool_input.get("road_type", "two_lane_paved"),
         "maintenance_without": _old_road_upkeep(tool_input),
     }
     variables = tool_input.get("variables_to_test")

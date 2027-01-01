@@ -50,6 +50,7 @@ def run_cba(
     maintenance_with: Optional[dict] = None,
     include_generated_traffic: bool = True,
     residual_value_factor: float = RESIDUAL_VALUE_FACTOR,
+    road_type: str = "two_lane_paved",
 ) -> dict:
     """
     Run a full cost-benefit analysis for a road project.
@@ -78,6 +79,8 @@ def run_cba(
         maintenance_with: Upkeep of the new road: routine_annual, periodic, periodic_frequency_years
         include_generated_traffic: Whether to include generated traffic benefits
         residual_value_factor: Fraction of construction cost as residual value
+        road_type: The finished road, as a key of ROAD_CAPACITY; benefits stop at its capacity (used if
+            traffic_forecast is None)
 
     Returns:
         Dict with NPV, EIRR, BCR, FYRR, year-by-year cashflows, summary.
@@ -109,6 +112,7 @@ def run_cba(
             road_length_km=road_length_km,
             vehicle_split=vehicle_split,
             base_year=base_year,
+            road_type=road_type,
         )
     _check_forecast(traffic_forecast)
 

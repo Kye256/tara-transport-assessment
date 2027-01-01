@@ -10,7 +10,7 @@ from config.parameters import EOCK
 from engine.cba import run_cba
 
 ROAD = {"road_length_km": 10, "construction_cost_total": 8_000_000, "base_adt": 3000, "growth_rate": 0.035}
-UPKEEP = {"old_road_routine_per_km_year": 2560, "old_road_repair_per_km": 0}
+UPKEEP = {"old_road_routine_per_km_year": 2560, "old_road_repair_per_km": 0, "road_type": "two_lane_paved"}
 
 
 @pytest.mark.parametrize("name", ["forecast_traffic", "run_cba", "run_sensitivity"])
