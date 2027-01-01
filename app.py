@@ -1914,7 +1914,9 @@ def update_sensitivity(cost_chg, traffic_chg, growth_chg,
     # Full sensitivity
     if trigger == "run-sensitivity-btn":
         from engine.sensitivity import run_sensitivity_analysis
-        from output.charts import create_tornado_chart, create_scenario_chart
+        from output.charts import (
+            create_scenario_chart, create_tornado_chart, format_switching_value, format_variable_name,
+        )
 
         try:
             sens = run_sensitivity_analysis(cba_inputs)
@@ -1935,9 +1937,8 @@ def update_sensitivity(cost_chg, traffic_chg, growth_chg,
         sv = sens.get("switching_values", {})
         sv_rows = []
         for var, val in sv.items():
-            fmt = f"{val:+.1%} absolute" if var == "traffic_growth" else f"{val:+.0%}"
             sv_rows.append(html.Tr([
-                html.Td(var.replace("_", " ").title()), html.Td(fmt, className="mono"),
+                html.Td(format_variable_name(var)), html.Td(format_switching_value(var, val), className="mono"),
             ]))
 
         sv_table = html.Div()

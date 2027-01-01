@@ -75,6 +75,6 @@ def test_sensitivity_runs_every_test_and_switching_values_bring_npv_to_zero(road
         if name == "construction_delay":
             continue  # delays are whole years, so they rarely land on zero
         step = 0.0002 if name != "traffic_growth" else 0.0001
-        either_side = [run_cba(**_apply_change(road, name, value + s, name == "traffic_growth"))["npv"]
+        either_side = [run_cba(**_apply_change(road, name, value + s))["npv"]
                        for s in (-step, step)]
         assert min(either_side) <= 1000 and max(either_side) >= -1000

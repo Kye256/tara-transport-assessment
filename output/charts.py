@@ -435,6 +435,13 @@ def format_variable_name(name: str) -> str:
     return labels.get(name, name.replace("_", " ").title())
 
 
+def format_switching_value(name: str, value: float) -> str:
+    """A switching value in its own unit: years for a delay, percentage points for growth, else percent."""
+    if name == "construction_delay":
+        return f"{value:+d} year{'' if value == 1 else 's'}"
+    return f"{value * 100:+.1f} percentage points" if name == "traffic_growth" else f"{value:+.0%}"
+
+
 def _empty_figure(message: str) -> go.Figure:
     """Create an empty figure with a message."""
     fig = go.Figure()

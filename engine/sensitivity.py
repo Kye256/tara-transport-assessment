@@ -5,8 +5,11 @@ Tests how CBA results change when key input variables are varied.
 
 import copy
 from typing import Optional
-from config.parameters import DEFAULT_CONSTRUCTION_YEARS, SENSITIVITY_VARIABLES, EOCK
-from engine.cba import run_cba, calculate_npv
+from config.parameters import DEFAULT_CONSTRUCTION_YEARS, SENSITIVITY_VARIABLES, VOC_RATES
+from engine.cba import run_cba
+
+MAX_COST_RISE = 5.0  # a switching value is looked for up to six times the cost
+MAX_DELAY_YEARS = 5
 
 
 def run_sensitivity_analysis(
@@ -25,7 +28,7 @@ def run_sensitivity_analysis(
         Dict with single-variable results, switching values, and scenarios.
 
     Raises:
-        ValueError: base_inputs has no base_adt, or run_cba refuses an input
+        ValueError: base_inputs has no base_adt, a variable is unknown, or run_cba refuses an input
     """
     if base_inputs.get("base_adt") is None:
         raise ValueError("base_adt is missing: the tests forecast traffic again from it")
@@ -36,79 +39,40 @@ def run_sensitivity_analysis(
     # Run base case
     base_result = run_cba(**base_inputs)
     base_npv = base_result["npv"]
-    base_eirr = base_result["eirr"]
-    base_bcr = base_result["bcr"]
     # Test changes to the growth the base case used, including one derived from GDP
     base_inputs = base_inputs | {"growth_rate": base_result["traffic_forecast"]["growth_rate"]}
 
     single_variable_results = {}
     switching_values = {}
 
+    unknown = sorted(set(variables_to_test) - set(SENSITIVITY_VARIABLES))
+    if unknown:
+        raise ValueError(f"variables_to_test has unknown names: {', '.join(unknown)}")
+
     for var_name in variables_to_test:
-        if var_name not in SENSITIVITY_VARIABLES:
-            continue
+        setting = SENSITIVITY_VARIABLES[var_name]
+        relative = "test_range" in setting
+        rows = []
+        for amount in setting["test_range"] if relative else setting["test_values"]:
+            row = {"value": amount}
+            if relative:
+                growth = var_name == "traffic_growth"  # changed in percentage points, the others in percent
+                row = {"change": amount, "change_pct": None if growth else round(amount * 100, 1),
+                       "change_absolute": amount if growth else None}
+            rows.append(row | _figures(run_cba(**_apply_change(base_inputs, var_name, amount))))
+        single_variable_results[var_name] = rows
 
-        var_config = SENSITIVITY_VARIABLES[var_name]
-        results = []
+        switching = find_switching_value(var_name, base_inputs, base_npv)
+        if switching is not None:
+            switching_values[var_name] = switching
 
-        if "test_range" in var_config:
-            for change in var_config["test_range"]:
-                modified_inputs = _apply_change(base_inputs, var_name, change, is_absolute=(var_name == "traffic_growth"))
-                try:
-                    result = run_cba(**modified_inputs)
-                    results.append({
-                        "change": change,
-                        "change_pct": round(change * 100, 1) if var_name != "traffic_growth" else None,
-                        "change_absolute": change if var_name == "traffic_growth" else None,
-                        "npv": round(result["npv"], 0),
-                        "eirr": round(result["eirr"], 4) if result["eirr"] is not None else None,
-                        "bcr": round(result["bcr"], 2),
-                    })
-                except Exception:
-                    continue
-
-        elif "test_values" in var_config:
-            for value in var_config["test_values"]:
-                modified_inputs = _apply_value(base_inputs, var_name, value)
-                try:
-                    result = run_cba(**modified_inputs)
-                    results.append({
-                        "value": value,
-                        "npv": round(result["npv"], 0),
-                        "eirr": round(result["eirr"], 4) if result["eirr"] is not None else None,
-                        "bcr": round(result["bcr"], 2),
-                    })
-                except Exception:
-                    continue
-
-        single_variable_results[var_name] = results
-
-        # Find switching value
-        sv = find_switching_value(var_name, base_inputs, base_npv)
-        if sv is not None:
-            switching_values[var_name] = round(sv, 4)
-
-    # Run standard scenarios
     scenarios = {}
-    for scenario_type in ["optimistic", "pessimistic", "worst_case"]:
-        scenario_inputs = build_scenario(base_inputs, scenario_type)
-        try:
-            result = run_cba(**scenario_inputs)
-            scenarios[scenario_type] = {
-                "npv": round(result["npv"], 0),
-                "eirr": round(result["eirr"], 4) if result["eirr"] is not None else None,
-                "bcr": round(result["bcr"], 2),
-                "viable": result["npv"] > 0,
-            }
-        except Exception:
-            scenarios[scenario_type] = {"error": "Could not compute"}
+    for scenario_type in ("optimistic", "pessimistic", "worst_case"):
+        result = run_cba(**build_scenario(base_inputs, scenario_type))
+        scenarios[scenario_type] = _figures(result) | {"viable": result["npv"] > 0}
 
     return {
-        "base_case": {
-            "npv": round(base_npv, 0),
-            "eirr": round(base_eirr, 4) if base_eirr is not None else None,
-            "bcr": round(base_bcr, 2),
-        },
+        "base_case": _figures(base_result),
         "single_variable": single_variable_results,
         "switching_values": switching_values,
         "scenarios": scenarios,
@@ -116,15 +80,14 @@ def run_sensitivity_analysis(
     }
 
 
-def find_switching_value(
-    variable_name: str,
-    base_inputs: dict,
-    base_npv: float,
-) -> Optional[float]:
-    """
-    Find the change in a variable that makes NPV = 0 (switching value).
+def _figures(result: dict) -> dict:
+    """The three figures each test reports."""
+    return {name: result[name] for name in ("npv", "eirr", "bcr")}
 
-    Uses bisection search.
+
+def find_switching_value(variable_name: str, base_inputs: dict, base_npv: float) -> Optional[float]:
+    """
+    The change in one variable that takes NPV from above zero to zero.
 
     Args:
         variable_name: Name of the variable to test
@@ -132,172 +95,85 @@ def find_switching_value(
         base_npv: Base case NPV
 
     Returns:
-        The change value (fractional or absolute) where NPV switches sign,
-        or None if not found.
+        A share of the variable (0.2 is 20 % more), percentage points as a decimal for traffic growth, whole
+        years for a construction delay, or None if NPV is not above zero or stays above it in the range tried.
     """
-    if base_npv <= 0:
-        return None  # Already negative
-
-    # Determine search direction and bounds
-    is_absolute = (variable_name == "traffic_growth")
-
-    if variable_name in ["construction_cost", "construction_delay"]:
-        # NPV decreases as these increase
-        low, high = 0.0, 5.0
-    elif variable_name in ["traffic_volume", "voc_savings", "traffic_growth"]:
-        # NPV decreases as these decrease
-        low, high = -0.99, 0.0
-        if is_absolute:
-            low, high = -0.035, 0.0  # Can't go below -base_growth
-    elif variable_name == "discount_rate":
-        return None  # Handled differently
-    else:
-        low, high = -0.99, 5.0
-
-    # Check if switching value exists in range
-    try:
-        inputs_low = _apply_change(base_inputs, variable_name, low, is_absolute)
-        inputs_high = _apply_change(base_inputs, variable_name, high, is_absolute)
-        npv_low = run_cba(**inputs_low)["npv"]
-        npv_high = run_cba(**inputs_high)["npv"]
-    except Exception:
+    if base_npv <= 0 or variable_name == "discount_rate":  # the rate at which NPV is zero is the EIRR
         return None
 
-    if npv_low * npv_high > 0:
-        return None  # No sign change in range
+    def npv(change: float) -> float:
+        return run_cba(**_apply_change(base_inputs, variable_name, change))["npv"]
 
-    # Bisection
+    if variable_name == "construction_delay":
+        return next((years for years in range(1, MAX_DELAY_YEARS + 1) if npv(years) <= 0), None)
+
+    if variable_name == "construction_cost":
+        worst = MAX_COST_RISE
+    elif variable_name == "traffic_growth":
+        worst = -max(base_inputs["growth_rate"], 0.0)  # down to no growth
+    else:
+        worst = -0.99
+    if npv(worst) > 0:
+        return None
+
+    safe = 0.0
     for _ in range(50):
-        mid = (low + high) / 2
-        try:
-            inputs_mid = _apply_change(base_inputs, variable_name, mid, is_absolute)
-            npv_mid = run_cba(**inputs_mid)["npv"]
-        except Exception:
-            break
+        middle = (safe + worst) / 2
+        value = npv(middle)
+        if abs(value) < 1000:
+            return round(middle, 4)
+        safe, worst = (middle, worst) if value > 0 else (safe, middle)
+    return round((safe + worst) / 2, 4)
 
-        if abs(npv_mid) < 1000:  # Close enough to zero
-            return mid
 
-        if npv_mid * npv_low < 0:
-            high = mid
-        else:
-            low = mid
-
-    return (low + high) / 2
+# Change to construction cost, to traffic and to growth (percentage points), and extra construction years
+SCENARIOS = {
+    "optimistic": (-0.15, 0.15, 0.01, 0),
+    "pessimistic": (0.20, -0.15, -0.01, 0),
+    "worst_case": (0.30, -0.30, -0.015, 2),
+}
 
 
 def build_scenario(base_inputs: dict, scenario_type: str) -> dict:
+    """The base inputs with every change of a named scenario: 'optimistic', 'pessimistic' or 'worst_case'."""
+    cost, traffic, growth, delay = SCENARIOS[scenario_type]
+    inputs = _apply_change(base_inputs, "construction_cost", cost)
+    inputs = _apply_change(inputs, "traffic_volume", traffic)
+    inputs = _apply_change(inputs, "traffic_growth", growth)
+    return _apply_change(inputs, "construction_delay", delay)
+
+
+def _apply_change(base_inputs: dict, variable_name: str, change: float) -> dict:
     """
-    Build a modified input set for a named scenario.
+    A copy of the inputs with one variable changed.
 
-    Args:
-        base_inputs: Base case CBA inputs
-        scenario_type: One of 'optimistic', 'pessimistic', 'worst_case'
-
-    Returns:
-        Modified inputs dict
+    The change is a share, except: percentage points as a decimal for traffic_growth, years for
+    construction_delay, and the rate itself for discount_rate.
     """
     inputs = copy.deepcopy(base_inputs)
-
-    if scenario_type == "optimistic":
-        # Lower costs, higher traffic
-        if "construction_cost_total" in inputs:
-            inputs["construction_cost_total"] *= 0.85
-        if "base_adt" in inputs:
-            inputs["base_adt"] *= 1.15
-        if "growth_rate" in inputs and inputs["growth_rate"] is not None:
-            inputs["growth_rate"] += 0.01
-
-    elif scenario_type == "pessimistic":
-        # Higher costs, lower traffic
-        if "construction_cost_total" in inputs:
-            inputs["construction_cost_total"] *= 1.20
-        if "base_adt" in inputs:
-            inputs["base_adt"] *= 0.85
-        if "growth_rate" in inputs and inputs["growth_rate"] is not None:
-            inputs["growth_rate"] -= 0.01
-
-    elif scenario_type == "worst_case":
-        # Much higher costs, much lower traffic, delays
-        if "construction_cost_total" in inputs:
-            inputs["construction_cost_total"] *= 1.30
-        if "base_adt" in inputs:
-            inputs["base_adt"] *= 0.70
-        if "growth_rate" in inputs and inputs["growth_rate"] is not None:
-            inputs["growth_rate"] -= 0.015
-        if "construction_years" in inputs:
-            inputs["construction_years"] += 2
-            # Extend phasing
-            cy = inputs["construction_years"]
-            inputs["construction_phasing"] = {
-                i + 1: 1.0 / cy for i in range(cy)
-            }
-
-    # Clear pre-computed traffic forecast so it gets recomputed
-    inputs.pop("traffic_forecast", None)
-
-    return inputs
-
-
-def _apply_change(
-    base_inputs: dict, variable_name: str, change: float, is_absolute: bool = False
-) -> dict:
-    """Apply a percentage or absolute change to a specific variable."""
-    inputs = copy.deepcopy(base_inputs)
-    inputs.pop("traffic_forecast", None)  # Force recompute
+    inputs.pop("traffic_forecast", None)  # forecast again from the changed inputs
 
     if variable_name == "construction_cost":
         inputs["construction_cost_total"] *= 1 + change
-
     elif variable_name == "traffic_volume":
         inputs["base_adt"] *= 1 + change
-
     elif variable_name == "traffic_growth":
-        if is_absolute:
-            inputs["growth_rate"] += change
-        else:
-            inputs["growth_rate"] *= 1 + change
-
+        inputs["growth_rate"] += change
     elif variable_name == "voc_savings":
-        # Adjust the gap between the with/without rates of the base case, which the app sets from surveyed condition
-        voc_wo = dict(inputs.get("voc_without") or VOC_RATES["without_project"])
-        voc_w = dict(inputs.get("voc_with") or VOC_RATES["with_project"])
-        for vc in voc_wo:
-            saving = voc_wo[vc] - voc_w[vc]
-            new_saving = saving * (1 + change)
-            voc_w[vc] = voc_wo[vc] - new_saving
-        inputs["voc_with"] = voc_w
-        inputs["voc_without"] = voc_wo
-
+        # Change the gap between the base case's own rates, which the app sets from surveyed condition
+        without = inputs.get("voc_without") or VOC_RATES["without_project"]
+        with_project = inputs.get("voc_with") or VOC_RATES["with_project"]
+        inputs["voc_without"] = dict(without)
+        inputs["voc_with"] = {vc: without[vc] - (without[vc] - with_project[vc]) * (1 + change) for vc in without}
     elif variable_name == "construction_delay":
-        extra_years = int(change)
-        if extra_years == 0:
-            return inputs  # No delay: keep the base case's spending profile
-        base_cy = inputs.get("construction_years", DEFAULT_CONSTRUCTION_YEARS)
-        inputs["construction_years"] = base_cy + extra_years
-        cy = inputs["construction_years"]
-        inputs["construction_phasing"] = {i + 1: 1.0 / cy for i in range(cy)}
-
+        if change:  # no delay keeps the base case's spending profile
+            years = inputs.get("construction_years", DEFAULT_CONSTRUCTION_YEARS) + int(change)
+            inputs["construction_years"] = years
+            inputs["construction_phasing"] = {year: 1.0 / years for year in range(1, years + 1)}
     elif variable_name == "discount_rate":
-        inputs["discount_rate"] = change  # Direct value, not change
-
-    return inputs
-
-
-def _apply_value(base_inputs: dict, variable_name: str, value: float) -> dict:
-    """Apply a direct value for a variable (used for discount_rate, delay)."""
-    inputs = copy.deepcopy(base_inputs)
-    inputs.pop("traffic_forecast", None)
-
-    if variable_name == "discount_rate":
-        inputs["discount_rate"] = value
-
-    elif variable_name == "construction_delay":
-        base_cy = inputs.get("construction_years", DEFAULT_CONSTRUCTION_YEARS)
-        inputs["construction_years"] = base_cy + int(value)
-        cy = inputs["construction_years"]
-        inputs["construction_phasing"] = {i + 1: 1.0 / cy for i in range(cy)}
-
+        inputs["discount_rate"] = change
+    else:
+        raise ValueError(f"unknown variable: {variable_name}")
     return inputs
 
 
@@ -313,11 +189,7 @@ def _build_summary(
               for var, tests in single_variable.items() if tests}
     most_sensitive = max(swings, key=swings.get) if swings else None
 
-    worst_viable = all(
-        s.get("viable", False)
-        for s in scenarios.values()
-        if "error" not in s
-    )
+    worst_viable = all(s["viable"] for s in scenarios.values())
 
     return {
         "most_sensitive_variable": most_sensitive,
@@ -331,7 +203,3 @@ def _build_summary(
             else "MODERATE/HIGH RISK: Project becomes non-viable under some scenarios."
         ),
     }
-
-
-# Import VOC_RATES at module level for _apply_change
-from config.parameters import VOC_RATES

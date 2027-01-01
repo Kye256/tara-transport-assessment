@@ -90,7 +90,9 @@ def forecast_traffic(
 
     # Total analysis years = construction + operation
     total_years = construction_years + analysis_period
-    capacity = ROAD_CAPACITY.get(road_type, 8000)
+    if road_type not in ROAD_CAPACITY:
+        raise ValueError(f"road_type must be one of {', '.join(ROAD_CAPACITY)}, got {road_type!r}")
+    capacity = ROAD_CAPACITY[road_type]
 
     yearly_forecasts = []
     capacity_warnings = []
@@ -125,7 +127,7 @@ def forecast_traffic(
             }
 
         # Capacity check
-        vc_ratio = total_adt / capacity if capacity > 0 else 0
+        vc_ratio = total_adt / capacity
         if vc_ratio > 0.8:
             capacity_warnings.append({
                 "year": calendar_year,
@@ -195,8 +197,8 @@ def calculate_generalised_cost_change(
     total_with = 0.0
 
     for vc in VEHICLE_CLASSES:
-        gc_without = voc_without.get(vc, 0) + vot_without.get(vc, 0)
-        gc_with = voc_with.get(vc, 0) + vot_with.get(vc, 0)
+        gc_without = voc_without[vc] + vot_without[vc]
+        gc_with = voc_with[vc] + vot_with[vc]
         total_without += gc_without
         total_with += gc_with
 

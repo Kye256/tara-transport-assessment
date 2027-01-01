@@ -118,6 +118,11 @@ def test_vehicle_shares_left_empty_are_asked_for() -> None:
         appraisal_inputs(**FORM | {"traffic_pct_values": [None, 0, None, 0]})
 
 
+def test_the_surveyed_length_is_the_one_appraised() -> None:
+    video = {"interventions": {"route_summary": {"total_length_km": 8.2}}}
+    assert appraisal_inputs(**FORM | {"video_data": video})["road_length_km"] == 8.2
+
+
 def test_every_empty_field_is_named_at_once() -> None:
     with pytest.raises(ValueError, match="growth rate.*discount rate"):
         appraisal_inputs(**FORM | {"growth_rate_pct": None, "discount_rate_pct": None})
