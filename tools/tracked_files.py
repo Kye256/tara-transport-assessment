@@ -45,10 +45,6 @@ APPROVED: tuple[str, ...] = (
     "condition/survey.example.yaml",
     "data/uganda_main_roads.geojson",
     "data/uganda_main_roads_enriched.geojson",
-    # February demo caches. They hold GPS points and are already public; removing them is the owner's decision.
-    "data/videos/kasangati_matugga/cache/pipeline_08d3a2b76153.json",
-    "data/videos/kasangati_matugga/cache/pipeline_9a2fc1269f29.json",
-    "data/videos/matugga_kiteezi/cache/pipeline_e92d8a5ab54a.json",
     "docs/tara-demo-slides.html",
     "docs/submission/tara-demo-slides.html",
     "docs/submission/tara-demo-slides2.html",
