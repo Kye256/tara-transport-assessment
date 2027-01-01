@@ -3,7 +3,10 @@
 import math
 import os
 import xml.etree.ElementTree as ET
+from bisect import bisect_left
 from datetime import datetime, timedelta, timezone
+
+from config.parameters import VIDEO_GPS_MAX_GAP_S, VIDEO_GPS_TOLERANCE_S
 
 
 GPX_NS = "{http://www.topografix.com/GPX/1/1}"
@@ -132,9 +135,13 @@ def match_frames_to_gps(
         video_start_time: local time string "2026-02-12 14:18:00" (optional)
         utc_offset_hours: local timezone offset from UTC (Uganda = 3)
 
-    Returns: frames list with added lat, lon, elevation keys.
+    Returns: frames list with added lat, lon, elevation keys. All three are None for a frame
+        taken when the track has no position (see position_at).
     """
-    if not trackpoints:
+    timed = [tp for tp in trackpoints if tp["time"] is not None]
+    if not timed:
+        for frame in frames:
+            frame["lat"] = frame["lon"] = frame["elevation"] = None
         return frames
 
     tz_local = timezone(timedelta(hours=utc_offset_hours))
@@ -146,73 +153,47 @@ def match_frames_to_gps(
         start_utc = local_dt.astimezone(timezone.utc)
     else:
         # Use first trackpoint time (already UTC) + offset as approximate start
-        start_utc = trackpoints[0]["time"]
-
-    # Pre-compute trackpoint UTC timestamps in seconds since epoch
-    tp_times = []
-    for tp in trackpoints:
-        if tp["time"] is not None:
-            tp_times.append(tp["time"].timestamp())
-        else:
-            tp_times.append(None)
+        start_utc = timed[0]["time"]
 
     start_epoch = start_utc.timestamp()
 
     for frame in frames:
         frame_epoch = start_epoch + frame["timestamp_sec"]
-        lat, lon, ele = _interpolate_gps(frame_epoch, trackpoints, tp_times)
-        frame["lat"] = lat
-        frame["lon"] = lon
-        frame["elevation"] = ele
+        frame["lat"], frame["lon"], frame["elevation"] = position_at(frame_epoch, timed) or (None, None, None)
 
     return frames
 
 
-def _interpolate_gps(
+def position_at(
     target_epoch: float,
     trackpoints: list[dict],
-    tp_times: list[float],
-) -> tuple[float, float, float | None]:
-    """Find the two nearest trackpoints and linearly interpolate."""
-    best_idx = 0
-    best_diff = abs(tp_times[0] - target_epoch) if tp_times[0] else float("inf")
+) -> tuple[float, float, float | None] | None:
+    """Position on the track at a moment, or None where the track does not cover it.
 
-    for i, t in enumerate(tp_times):
-        if t is None:
-            continue
-        diff = abs(t - target_epoch)
-        if diff < best_diff:
-            best_diff = diff
-            best_idx = i
+    Args:
+        target_epoch: seconds since the Unix epoch.
+        trackpoints: parse_gpx output that all carry a time, sorted by time.
 
-    # Find neighbor for interpolation
-    if best_idx == 0:
-        neighbor = 1
-    elif best_idx == len(trackpoints) - 1:
-        neighbor = best_idx - 1
-    else:
-        # Pick the neighbor on the side closer to the target
-        diff_prev = abs(tp_times[best_idx - 1] - target_epoch) if tp_times[best_idx - 1] else float("inf")
-        diff_next = abs(tp_times[best_idx + 1] - target_epoch) if tp_times[best_idx + 1] else float("inf")
-        neighbor = best_idx - 1 if diff_prev < diff_next else best_idx + 1
+    Returns:
+        (lat, lon, elevation), or None when the moment is outside the track, or inside a hole in it, by
+        more than VIDEO_GPS_TOLERANCE_S.
+    """
+    after = bisect_left(trackpoints, target_epoch, key=lambda tp: tp["time"].timestamp())
+    sides = trackpoints[max(after - 1, 0):after + 1]
+    if not sides:
+        return None
+    nearest = min(sides, key=lambda tp: abs(tp["time"].timestamp() - target_epoch))
+    start, end = sides[0]["time"].timestamp(), sides[-1]["time"].timestamp()
 
-    t1 = tp_times[best_idx]
-    t2 = tp_times[neighbor]
-    if t1 is None or t2 is None or t1 == t2:
-        tp = trackpoints[best_idx]
-        return tp["lat"], tp["lon"], tp["elevation"]
+    if start <= target_epoch <= end and end - start <= VIDEO_GPS_MAX_GAP_S:
+        frac = (target_epoch - start) / (end - start) if end > start else 0.0
+        before, later = sides[0], sides[-1]
+        ele = None
+        if before["elevation"] is not None and later["elevation"] is not None:
+            ele = before["elevation"] + frac * (later["elevation"] - before["elevation"])
+        return (before["lat"] + frac * (later["lat"] - before["lat"]),
+                before["lon"] + frac * (later["lon"] - before["lon"]), ele)
 
-    # Interpolation factor
-    frac = (target_epoch - t1) / (t2 - t1)
-    frac = max(0.0, min(1.0, frac))  # clamp
-
-    tp1 = trackpoints[best_idx]
-    tp2 = trackpoints[neighbor]
-    lat = tp1["lat"] + frac * (tp2["lat"] - tp1["lat"])
-    lon = tp1["lon"] + frac * (tp2["lon"] - tp1["lon"])
-
-    ele = None
-    if tp1["elevation"] is not None and tp2["elevation"] is not None:
-        ele = tp1["elevation"] + frac * (tp2["elevation"] - tp1["elevation"])
-
-    return lat, lon, ele
+    if abs(nearest["time"].timestamp() - target_epoch) <= VIDEO_GPS_TOLERANCE_S:
+        return nearest["lat"], nearest["lon"], nearest["elevation"]
+    return None

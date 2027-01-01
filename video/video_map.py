@@ -1,10 +1,10 @@
 """Map output and condition narrative generation."""
 
-from config.parameters import NARRATIVE_MODEL, NARRATIVE_UNAVAILABLE
+from config.parameters import NARRATIVE_MODEL, NARRATIVE_UNAVAILABLE, VIDEO_MAX_RATED_GAP_S
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
-from video.gps_utils import haversine, get_trackpoints_between
+from video.gps_utils import haversine, get_trackpoints_between, position_at
 
 CONDITION_COLORS = {
     "good": "#2d5f4a",
@@ -315,6 +315,7 @@ def frames_to_condition_geojson(
     # ------------------------------------------------------------------
     # 3.  Pre-compute epoch times for section boundary frames
     # ------------------------------------------------------------------
+    timed_points = [tp for tp in trackpoints or [] if tp.get("time") is not None]
     section_epochs: list[tuple[float | None, float | None]] = []
     for sec_frames in sections:
         section_epochs.append((_frame_epoch(sec_frames[0]), _frame_epoch(sec_frames[-1])))
@@ -330,34 +331,33 @@ def frames_to_condition_geojson(
         # --- Dense LineString coordinates from trackpoints ---------------
         coords: list[list[float]] | None = None
 
-        # Compute time window for this section (midpoints with neighbors)
-        window_start: float | None = None
-        window_end: float | None = None
+        # The section runs from its first rated frame to its last. It meets its neighbour half way,
+        # unless the gap is so long that the road between was not filmed.
+        window_start, window_end = section_epochs[idx]
+        start_point = [section_frames[0]["lon"], section_frames[0]["lat"]]
+        end_point = [section_frames[-1]["lon"], section_frames[-1]["lat"]]
 
-        if section_epochs[idx][0] is not None:
-            first_ep, last_ep = section_epochs[idx]
-
-            if idx == 0:
-                window_start = first_ep - 30.0
-            else:
-                prev_last = section_epochs[idx - 1][1]
-                # max(): never reach back more than 30 s, so a recording gap isn't drawn as road
-                window_start = max((prev_last + first_ep) / 2.0, first_ep - 30.0) if prev_last is not None else first_ep - 30.0
-
-            if idx == len(sections) - 1:
-                window_end = (last_ep or first_ep) + 30.0
-            else:
-                next_first = section_epochs[idx + 1][0]
-                window_end = min(((last_ep or first_ep) + next_first) / 2.0, (last_ep or first_ep) + 30.0) if next_first is not None else (last_ep or first_ep) + 30.0
+        if window_start is not None and window_end is not None:
+            previous_end = section_epochs[idx - 1][1] if idx > 0 else None
+            next_start = section_epochs[idx + 1][0] if idx < len(sections) - 1 else None
+            if previous_end is not None and window_start - previous_end <= VIDEO_MAX_RATED_GAP_S:
+                middle = (previous_end + window_start) / 2.0
+                place = position_at(middle, timed_points)
+                if place:
+                    window_start, start_point = middle, [place[1], place[0]]
+            if next_start is not None and next_start - window_end <= VIDEO_MAX_RATED_GAP_S:
+                middle = (window_end + next_start) / 2.0
+                place = position_at(middle, timed_points)
+                if place:
+                    window_end, end_point = middle, [place[1], place[0]]
 
         # Try GPX trackpoints first (densest, follows actual road)
-        if trackpoints and window_start is not None:
-            dense = get_trackpoints_between(trackpoints, window_start, window_end)
-            if dense:
-                coords = dense
+        if timed_points and window_start is not None and window_end is not None:
+            coords = [start_point, *get_trackpoints_between(timed_points, window_start, window_end), end_point]
+            coords = [c for i, c in enumerate(coords) if i == 0 or c != coords[i - 1]]
 
         # Fallback: use all_frames' GPS in the time window (for GPX gaps)
-        if not coords and all_frames and window_start is not None:
+        if not coords and all_frames and window_start is not None and window_end is not None:
             frame_coords = []
             for f in all_frames:
                 if f.get("lat") is None or f.get("lon") is None:

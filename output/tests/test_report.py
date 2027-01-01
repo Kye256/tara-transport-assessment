@@ -1,0 +1,128 @@
+"""The report states what was appraised, and its charts show every label."""
+import re
+
+import plotly.graph_objects as go
+import pytest
+
+from agent.tools import execute_tool
+from output import charts, report
+from output.report import generate_report_markdown, generate_report_pdf
+
+BASE = {"base_adt": 3000, "growth_rate": 0.035, "road_length_km": 10, "construction_cost_total": 8e6}
+VIDEO = {"source": "video_pipeline", "surface_type": "paved", "sections": [{"length_km": 1.5}]}
+
+
+@pytest.fixture(scope="module")
+def cba():
+    return execute_tool("run_cba", BASE | {"discount_rate": 0.105})["_full_result"]
+
+
+@pytest.fixture(scope="module")
+def sensitivity():
+    return execute_tool("run_sensitivity", BASE)["result"]
+
+
+@pytest.fixture
+def pdf_text(monkeypatch):
+    """Everything written into the PDF, in order."""
+    from fpdf import FPDF
+
+    written = []
+    for name in ("cell", "multi_cell"):
+        original = getattr(FPDF, name)
+
+        def spy(self, *args, _original=original, **kwargs):
+            written.append(str(args[2] if len(args) > 2 else kwargs.get("text", kwargs.get("txt", ""))))
+            return _original(self, *args, **kwargs)
+        monkeypatch.setattr(FPDF, name, spy)
+    monkeypatch.setattr(report, "_pdf_embed_charts", lambda *a: None)
+
+    def make(**parts):
+        written.clear()
+        assert generate_report_pdf(**parts).startswith(b"%PDF")
+        return "\n".join(written)
+    return make
+
+
+@pytest.fixture(params=["pdf", "markdown"])
+def text(request, pdf_text):
+    return pdf_text if request.param == "pdf" else lambda **parts: generate_report_markdown(**parts)
+
+
+def test_length_comes_from_the_appraisal(text, cba):
+    found = text(cba_results=cba)
+    assert "10 km" in found
+    assert "N/A km" not in found
+
+
+def test_a_road_with_no_name_reads_as_a_sentence(text, cba):
+    assert "economic appraisal of this road (10 km)" in text(cba_results=cba).replace("*", "")
+
+
+def test_an_unknown_length_is_left_out(text):
+    assert "N/A km" not in text()
+
+
+def test_no_video_means_no_video_is_claimed(pdf_text, cba):
+    found = pdf_text(cba_results=cba)
+    assert "dashcam" not in found.lower()
+    assert "0 sections" not in found
+
+
+def test_video_runs_still_describe_the_dashcam_analysis(pdf_text, cba):
+    found = pdf_text(cba_results=cba, condition_data=VIDEO,
+                     video_data={"summary": {"dominant_surface": "paved", "total_frames_assessed": 12}})
+    assert "dashcam analysis of 12 frames" in found
+
+
+@pytest.mark.parametrize("condition", [None, VIDEO])
+def test_section_numbers_have_no_gap(text, cba, condition):
+    found = text(cba_results=cba, condition_data=condition)
+    heading = r"^## (\d+)\. " if "## " in found else r"^(\d+)\. "
+    numbers = [int(n) for n in re.findall(heading, found, re.M)]
+    assert numbers == list(range(1, len(numbers) + 1))
+    assert len(numbers) >= 8
+
+
+def test_returns_are_compared_with_the_rate_that_was_used(text, cba):
+    found = text(cba_results=cba)
+    assert "> 10.5%" in found
+    assert "12%" not in found
+
+
+def test_no_model_version_is_named(text, cba):
+    assert not re.search(r"Opus|\b4\.6\b", text(cba_results=cba))
+
+
+def test_most_sensitive_variable_is_written_in_words(text, sensitivity):
+    assert "_" not in re.search(r"Most sensitive variable.*", text(sensitivity_results=sensitivity))[0]
+
+
+# --- Charts ---
+
+def test_bar_labels_have_room(cba, sensitivity):
+    for fig in (charts.create_waterfall_chart(cba), charts.create_scenario_chart(sensitivity)):
+        low, high = fig.layout.yaxis.range
+        bar = fig.data[0]
+        assert bar.cliponaxis is False
+        if isinstance(bar, go.Waterfall):
+            running, tops = 0, [0]
+            for value in bar.y[:-1]:
+                running += value
+                tops.append(running)
+        else:
+            tops = [0, *bar.y]
+        margin = 0.08 * (max(tops) - min(tops))
+        assert high >= max(tops) + margin
+        assert low <= min(tops) - (margin if min(tops) < 0 else 0)
+
+
+def test_negative_amounts_put_the_sign_before_the_dollar(cba):
+    label = charts.create_waterfall_chart(cba).data[0].text[0]
+    assert label.startswith("-$")
+
+
+def test_cashflow_legend_is_below_the_axis_title(cba):
+    fig = charts.create_cashflow_chart(cba)
+    assert fig.layout.legend.y <= -0.25
+    assert fig.layout.margin.b >= 100

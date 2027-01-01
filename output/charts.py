@@ -4,6 +4,8 @@ Creates Plotly charts for CBA results, sensitivity analysis, traffic forecasts, 
 Uses TARA brand colour palette and consistent layout.
 """
 
+from itertools import accumulate
+
 import plotly.graph_objects as go
 from typing import Optional
 
@@ -50,6 +52,18 @@ def _apply_tara_layout(fig: go.Figure, **overrides) -> go.Figure:
     return fig
 
 
+def _money(value: float) -> str:
+    """A dollar amount with the sign in front."""
+    return f"{'-' if value < 0 else ''}${abs(value):,.0f}"
+
+
+def _room_for_labels(levels: list[float]) -> list[float]:
+    """Axis range that leaves space for the labels outside the highest and lowest bars."""
+    low, high = min(0, *levels), max(0, *levels)
+    space = 0.1 * (high - low) or 1
+    return [low - space if low < 0 else 0, high + space]
+
+
 def create_tornado_chart(sensitivity_results: dict) -> go.Figure:
     """
     Create a tornado chart showing NPV sensitivity to each variable.
@@ -80,7 +94,7 @@ def create_tornado_chart(sensitivity_results: dict) -> go.Figure:
         low_impact = min_npv - base_npv
         high_impact = max_npv - base_npv
 
-        variables.append(_format_variable_name(var_name))
+        variables.append(format_variable_name(var_name))
         low_impacts.append(low_impact)
         high_impacts.append(high_impact)
 
@@ -190,14 +204,15 @@ def create_waterfall_chart(cba_results: dict) -> go.Figure:
         decreasing={"marker": {"color": TARA_COST_COLOR}},
         totals={"marker": {"color": TARA_NPV_COLOR}},
         textposition="outside",
-        text=[f"${v:,.0f}" if v != 0 else "" for v in values],
+        text=[_money(v) if v != 0 else "" for v in values[:-1]] + [_money(sum(values))],
+        cliponaxis=False,
         hovertemplate="$%{y:,.0f}<extra>%{x}</extra>",
     ))
 
     _apply_tara_layout(fig,
         title=dict(text="Benefit & Cost Breakdown (Present Value)",
                    font=dict(family="Libre Franklin, sans-serif", size=15, color="#2c2a26"), x=0, xanchor="left"),
-        yaxis_title="Present Value (USD)",
+        yaxis=TARA_CHART_LAYOUT["yaxis"] | dict(title="Present Value (USD)", range=_room_for_labels(list(accumulate(values)))),
         height=400,
         margin=dict(l=80, r=30, t=50, b=80),
         showlegend=False,
@@ -343,7 +358,8 @@ def create_cashflow_chart(cba_results: dict) -> go.Figure:
         ),
         barmode="relative",
         height=400,
-        margin=dict(l=80, r=80, t=50, b=70),
+        margin=dict(l=80, r=80, t=50, b=110),
+        legend=TARA_CHART_LAYOUT["legend"] | dict(y=-0.3),
     )
 
     return fig
@@ -384,7 +400,8 @@ def create_scenario_chart(sensitivity_results: dict) -> go.Figure:
         x=names,
         y=npvs,
         marker_color=colors,
-        text=[f"${v:,.0f}" for v in npvs],
+        text=[_money(v) for v in npvs],
+        cliponaxis=False,
         textposition="outside",
         hovertemplate="$%{y:,.0f}<extra>%{x}</extra>",
     ))
@@ -394,7 +411,7 @@ def create_scenario_chart(sensitivity_results: dict) -> go.Figure:
     _apply_tara_layout(fig,
         title=dict(text="Scenario Analysis — NPV Comparison",
                    font=dict(family="Libre Franklin, sans-serif", size=15, color="#2c2a26"), x=0, xanchor="left"),
-        yaxis_title="NPV (USD)",
+        yaxis=TARA_CHART_LAYOUT["yaxis"] | dict(title="NPV (USD)", range=_room_for_labels(npvs)),
         height=350,
         margin=dict(l=80, r=30, t=50, b=60),
         showlegend=False,
@@ -403,7 +420,7 @@ def create_scenario_chart(sensitivity_results: dict) -> go.Figure:
     return fig
 
 
-def _format_variable_name(name: str) -> str:
+def format_variable_name(name: str) -> str:
     """Format a variable name for display."""
     labels = {
         "construction_cost": "Construction Cost",

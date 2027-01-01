@@ -21,6 +21,8 @@ from config.parameters import (
     IRI_BENCHMARKS,
     DEFAULT_CONSTRUCTION_YEARS,
     EOCK,
+    GDP_GROWTH_RATE,
+    TRAFFIC_GDP_ELASTICITY,
 )
 
 
@@ -182,6 +184,11 @@ TOOL_DEFINITIONS = [
                     "type": "integer",
                     "description": "Construction period in years (default: 3)",
                     "default": 3,
+                },
+                "discount_rate": {
+                    "type": "number",
+                    "description": "Economic discount rate, the same as in the appraisal (default: 0.12 = 12%)",
+                    "default": 0.12,
                 },
                 "variables_to_test": {
                     "type": "array",
@@ -498,6 +505,7 @@ def _exec_run_sensitivity(tool_input: dict) -> dict:
         "base_adt": tool_input["base_adt"],
         "growth_rate": tool_input.get("growth_rate"),
         "construction_years": tool_input.get("construction_years", DEFAULT_CONSTRUCTION_YEARS),
+        "discount_rate": tool_input.get("discount_rate", EOCK),
     }
     variables = tool_input.get("variables_to_test")
 
@@ -512,6 +520,7 @@ def _exec_run_sensitivity(tool_input: dict) -> dict:
             f"  Viable under all scenarios: {result['summary']['viable_under_all_scenarios']}\n"
             f"  Risk: {result['summary']['risk_assessment']}\n"
             f"  Switching values: {json.dumps(result['switching_values'], indent=2)}"
+            f"{_assumed(tool_input, GDP_GROWTH_RATE * TRAFFIC_GDP_ELASTICITY)}"
         ),
     }
 
