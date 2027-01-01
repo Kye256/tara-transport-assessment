@@ -192,13 +192,17 @@ Phased over construction period:
 | Type | Cost per km | Frequency |
 |---|---|---|
 | Routine maintenance | USD 2,560/km/year | Annual |
-| Major maintenance | USD 600,000/km | Every 10 years |
+| Big repair | Entered for each road; none is assumed | The year entered, and every N years after if it comes back |
 
 **Annual maintenance cost (without project):**
 ```
 Routine: cost_per_km × road_length (every year)
-Major: cost_per_km × road_length (in years when scheduled)
+Big repair: cost_per_km × road_length (in the years entered)
 ```
+
+A big repair avoided counts as a saving of the project, so it is entered by a person for each road and the
+report states it. Until January 2027 TARA assumed USD 600,000/km every 10 years on every road, which is close
+to the cost of rebuilding a paved road.
 
 ### 3.3 Maintenance Costs — With Project
 

@@ -3,7 +3,8 @@ TARA Cost-Benefit Analysis Engine
 Calculates NPV, EIRR, BCR, and year-by-year cashflows for road investment appraisal.
 """
 
-from typing import Optional
+import math
+from typing import Mapping, Optional
 from config.parameters import (
     EOCK,
     ANALYSIS_PERIOD,
@@ -19,7 +20,7 @@ from config.parameters import (
     DEFAULT_CONSTRUCTION_PHASING,
     SCF,
 )
-from engine.checks import require_number, require_rates, require_split, require_years
+from engine.checks import require_number, require_rates, require_split, require_upkeep, require_years
 from engine.traffic import forecast_traffic
 
 
@@ -68,7 +69,10 @@ def run_cba(
         voc_without/with: VOC rates (USD/veh-km) by class
         vot_without/with: VoT rates (USD/veh-km) by class
         accident_without/with: Accident rates (USD/veh-km) by class
-        maintenance_without/with: Maintenance cost dicts
+        maintenance_without: Upkeep of the old road if nothing is built: routine_annual (USD per km a year)
+            and, where a big repair is expected, repair_per_km, repair_year (calendar year) and
+            repair_every_years if it comes back. If None, routine upkeep only.
+        maintenance_with: Upkeep of the new road: routine_annual, periodic, periodic_frequency_years
         include_generated_traffic: Whether to include generated traffic benefits
         residual_value_factor: Fraction of construction cost as residual value
 
@@ -120,6 +124,8 @@ def run_cba(
         ("accident_without", acc_wo), ("accident_with", acc_w),
     ):
         require_rates(name, rates)
+    calendar_years = [year["calendar_year"] for year in traffic_forecast["yearly"]]
+    require_upkeep("maintenance_without", maint_wo, min(calendar_years), max(calendar_years))
 
     # Convert construction cost to economic prices
     econ_construction_cost = financial_to_economic(construction_cost_total)
@@ -142,12 +148,8 @@ def run_cba(
             construction_cost_year = econ_construction_cost * phase_share
 
         # Maintenance costs
-        maint_cost_without = _annual_maintenance_cost(
-            maint_wo, road_length_km, year_idx, construction_years, is_project=False
-        )
-        maint_cost_with = _annual_maintenance_cost(
-            maint_w, road_length_km, year_idx, construction_years, is_project=True
-        )
+        maint_cost_without = _old_road_upkeep_cost(maint_wo, road_length_km, calendar_year)
+        maint_cost_with = _new_road_upkeep_cost(maint_w, road_length_km, year_idx - construction_years)
         # Net maintenance = with_project - without_project (incremental cost)
         net_maintenance = maint_cost_with - maint_cost_without
 
@@ -256,6 +258,7 @@ def run_cba(
         "fyrr": round(fyrr, 4) if fyrr is not None else None,
         "npv_per_km": round(npv_per_km, 0),
         "discount_rate": discount_rate,
+        "old_road_upkeep": dict(maint_wo),
         "economic_construction_cost": round(econ_construction_cost, 0),
         "pv_benefits": round(pv_benefits, 0),
         "pv_costs": round(pv_costs, 0),
@@ -425,37 +428,25 @@ def _eirr_iterative(cashflows: list[float]) -> Optional[float]:
     return None
 
 
-def _annual_maintenance_cost(
-    maint_params: dict,
-    road_length_km: float,
-    year_idx: int,
-    construction_years: int,
-    is_project: bool,
-) -> float:
-    """Calculate annual maintenance cost for a given year."""
-    if year_idx < construction_years:
-        # During construction: without-project maintenance continues on existing road
-        if not is_project:
-            return maint_params.get("routine_annual", 0) * road_length_km
+def _old_road_upkeep_cost(upkeep: Mapping[str, float], road_length_km: float, calendar_year: int) -> float:
+    """Cost in one year of keeping the old road if nothing is built: routine upkeep, and the big repair when due."""
+    cost = upkeep["routine_annual"]
+    since_repair = calendar_year - upkeep.get("repair_year", math.inf)
+    every = upkeep.get("repair_every_years")
+    if since_repair == 0 or (every and since_repair > 0 and since_repair % every == 0):
+        cost += upkeep["repair_per_km"]
+    return cost * road_length_km
+
+
+def _new_road_upkeep_cost(upkeep: Mapping[str, float], road_length_km: float, operation_year: int) -> float:
+    """Cost in one year of keeping the new road: none before it opens (operation_year below 0)."""
+    if operation_year < 0:
         return 0.0
-
-    operation_year = year_idx - construction_years
-
-    # Routine annual maintenance
-    cost = maint_params.get("routine_annual", 0) * road_length_km
-
-    if is_project:
-        # Periodic maintenance
-        freq = maint_params.get("periodic_frequency_years", 10)
-        if freq > 0 and operation_year > 0 and operation_year % freq == 0:
-            cost += maint_params.get("periodic", 0) * road_length_km
-    else:
-        # Without project: major periodic
-        freq = maint_params.get("major_frequency_years", 10)
-        if freq > 0 and operation_year > 0 and operation_year % freq == 0:
-            cost += maint_params.get("major_periodic", 0) * road_length_km
-
-    return cost
+    cost = upkeep.get("routine_annual", 0)
+    every = upkeep.get("periodic_frequency_years", 10)
+    if every > 0 and operation_year > 0 and operation_year % every == 0:
+        cost += upkeep.get("periodic", 0)
+    return cost * road_length_km
 
 
 def _get_recommendation(

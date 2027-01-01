@@ -5,11 +5,12 @@ import pytest
 from agent.tools import TOOL_DEFINITIONS, execute_tool
 
 ROAD = {"road_length_km": 10, "construction_cost_total": 8_000_000, "base_adt": 3000}
+UPKEEP = {"old_road_routine_per_km_year": 2560, "old_road_repair_per_km": 0}
 
 
 def test_a_growth_rate_nobody_gave_is_called_assumed():
     assert "assumed" in execute_tool("run_cba", ROAD)["summary"]
-    assert "assumed" not in execute_tool("run_cba", ROAD | {"growth_rate": 0.035, "discount_rate": 0.12, "construction_years": 3})["summary"]
+    assert "assumed" not in execute_tool("run_cba", ROAD | {"growth_rate": 0.035, "discount_rate": 0.12, "construction_years": 3} | UPKEEP)["summary"]
 
 
 def test_the_discount_rate_and_period_nobody_gave_are_called_assumed():
@@ -30,7 +31,7 @@ def test_equity_without_a_facility_search_is_an_error():
 def test_sensitivity_uses_the_requested_discount_rate():
     """The chat's sensitivity base case is the appraisal it follows."""
     inputs = {"base_adt": 3000, "growth_rate": 0.035, "road_length_km": 10, "construction_cost_total": 8e6,
-              "construction_years": 3, "discount_rate": 0.10}
+              "construction_years": 3, "discount_rate": 0.10} | UPKEEP
     appraisal = execute_tool("run_cba", inputs)["_full_result"]
     sensitivity = execute_tool("run_sensitivity", inputs)
     assert sensitivity["result"]["base_case"]["npv"] == pytest.approx(appraisal["npv"])

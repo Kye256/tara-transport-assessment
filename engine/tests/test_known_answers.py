@@ -10,7 +10,7 @@
 
 import pytest
 
-from config.parameters import VEHICLE_CLASSES, VOC_RATES
+from config.parameters import BASE_YEAR, VEHICLE_CLASSES, VOC_RATES
 from engine.cba import financial_to_economic, run_cba
 
 # --- 1. RED ---------------------------------------------------------------------------------------
@@ -69,7 +69,7 @@ def test_matches_the_world_bank_red_model(option: int) -> None:
         voc_without=_class_rates(1, 0), voc_with=_class_rates(1, option),
         vot_without=_class_rates(2, 0), vot_with=_class_rates(2, option),
         accident_without=_accident_rate(*RED_WITHOUT[2:]), accident_with=_accident_rate(accidents, mix),
-        maintenance_without={"routine_annual": old_upkeep, "major_periodic": 0, "major_frequency_years": 10},
+        maintenance_without={"routine_annual": old_upkeep},
         maintenance_with={"routine_annual": upkeep * ECONOMIC_FACTOR, "periodic": 0, "periodic_frequency_years": 10},
     )
     assert result["pv_benefits"] == pytest.approx(red_savings, rel=5e-4)
@@ -82,6 +82,8 @@ SPLIT = {"Cars": 0.45, "Buses_LGV": 0.25, "HGV": 0.20, "Semi_Trailers": 0.10}
 BASE = {"road_length_km": 10, "construction_cost_total": 8_000_000, "base_adt": 3000, "growth_rate": 0.035,
         "construction_years": 3, "discount_rate": 0.12, "analysis_period": 20, "vehicle_split": SPLIT}
 ROUGHNESS_8 = {vc: w + 0.4 * (VOC_RATES["without_project"][vc] - w) for vc, w in VOC_RATES["with_project"].items()}
+# The spreadsheet has a $600,000 per km repair of the old road 10 years after opening, and every 10 years after.
+REPAIR = {"routine_annual": 2560, "repair_per_km": 600_000, "repair_every_years": 10}
 # change to the base case: NPV, BCR, EIRR, FYRR from the spreadsheet
 SPREADSHEET = [
     ({}, 16_329_747, 4.416, 0.3424, 0.4246),
@@ -102,7 +104,9 @@ SPREADSHEET = [
 
 @pytest.mark.parametrize("change, npv, bcr, eirr, fyrr", SPREADSHEET)
 def test_matches_the_independent_spreadsheet(change: dict, npv: float, bcr: float, eirr: float, fyrr: float) -> None:
-    result = run_cba(**BASE | change)
+    road = BASE | change
+    repair_year = BASE_YEAR + road["construction_years"] + 10
+    result = run_cba(**road, maintenance_without=REPAIR | {"repair_year": repair_year})
     assert result["npv"] == pytest.approx(npv, abs=200)  # traffic is rounded to 0.1 vehicle a year
     assert result["bcr"] == pytest.approx(bcr, abs=0.006)
     assert result["eirr"] == pytest.approx(eirr, abs=0.0001)

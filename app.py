@@ -32,7 +32,9 @@ from config.parameters import (
     MAINTENANCE_COSTS,
     SENSITIVITY_VARIABLES,
 )
-from engine.inputs import appraisal_inputs, known_road_length_km, surface_from_record, voc_without_project
+from engine.inputs import (
+    appraisal_inputs, describe_old_road_upkeep, known_road_length_km, surface_from_record, voc_without_project,
+)
 from video.datasets import scan_datasets
 
 # Pre-scan video datasets at startup
@@ -427,6 +429,30 @@ def build_step4():
                           value=BASE_YEAR, min=2020, max=2035, step=1),
             ], md=6),
         ], className="mb-3"),
+        html.H6("The old road if nothing is built", className="tara-heading"),
+        html.P("The project saves this money, so a big repair here makes the project look better. "
+               "Enter one only if it is really expected, such as regravelling or an overlay. "
+               "Leave the repair empty if there is none.", className="text-muted"),
+        dbc.Row([
+            dbc.Col([
+                dbc.Label("Routine upkeep (USD per km a year)"),
+                dbc.Input(id="old-road-routine-input", type="number",
+                          value=MAINTENANCE_COSTS["without_project"]["routine_annual"], min=0, step=10),
+            ], md=6),
+            dbc.Col([
+                dbc.Label("Big repair (USD per km)"),
+                dbc.Input(id="old-road-repair-input", type="number", min=0, step=1000, placeholder="None"),
+            ], md=6),
+            dbc.Col([
+                dbc.Label("Year of the repair"),
+                dbc.Input(id="old-road-repair-year-input", type="number", min=2020, max=2085, step=1,
+                          placeholder="2031"),
+            ], md=6),
+            dbc.Col([
+                dbc.Label("Repeated every (years)"),
+                dbc.Input(id="old-road-repair-every-input", type="number", min=1, max=40, step=1, placeholder="Once only"),
+            ], md=6),
+        ], className="mb-3"),
         html.Div(id="cost-warnings"),
         html.Div(id="video-cost-breakdown"),
     ]), className="mb-3")
@@ -636,7 +662,6 @@ def navigate_steps(back_clicks, next_clicks, current_step):
     Output("step-indicator", "style"),
     Output("back-btn", "disabled"),
     Output("back-btn", "style"),
-    Output("next-btn", "disabled"),
     Output("next-btn", "style"),
     *[Output(f"step-panel-{i}", "style") for i in range(1, 8)],
     Input("current-step-store", "data"),
@@ -644,7 +669,6 @@ def navigate_steps(back_clicks, next_clicks, current_step):
 def update_step_display(current_step):
     indicator = make_step_indicator(current_step)
     back_disabled = current_step <= 1
-    next_disabled = current_step >= 7
     styles = [
         {"display": "block"} if i == current_step else {"display": "none"}
         for i in range(1, 8)
@@ -658,7 +682,7 @@ def update_step_display(current_step):
         indicator_style = {"display": "flex"}
         back_style = {}
         next_style = {}
-    return indicator, indicator_style, back_disabled, back_style, next_disabled, next_style, *styles
+    return indicator, indicator_style, back_disabled, back_style, next_style, *styles
 
 
 # --- Step 1: Begin Analysis button visibility ---
@@ -1321,17 +1345,16 @@ def run_video_pipeline(n_clicks, force_reanalyse, video_path_input, gpx_path_inp
 # --- Navigation Gating ---
 
 @callback(
-    Output("next-btn", "disabled", allow_duplicate=True),
+    Output("next-btn", "disabled"),
     Input("current-step-store", "data"),
     Input("road-data-store", "data"),
     Input("condition-store", "data"),
     Input("total-adt-input", "value"),
     Input("total-cost-input", "value"),
     Input("results-store", "data"),
-    prevent_initial_call=True,
 )
 def gate_next_button(current_step, road_data, condition_data, adt, cost, results):
-    """Disable Next button when required data is missing for the current step."""
+    """Whether Next is off. Only this sets it: with two, the slower answer won and could open a step too early."""
     if current_step == 1:
         return True  # Always disabled on step 1 (use Begin Analysis)
     elif current_step == 2:
@@ -1342,7 +1365,7 @@ def gate_next_button(current_step, road_data, condition_data, adt, cost, results
         return not (cost and cost > 0)
     elif current_step == 5:
         return not results
-    return False  # Steps 6+ are ungated
+    return current_step >= 7  # nothing after the report
 
 
 # --- Steps 3-4: Video success banners ---
@@ -1563,6 +1586,10 @@ def show_class_traffic(adt: float | None, shares: list[float | None]) -> list[st
     Input("discount-rate-input", "value"),
     Input("analysis-period-input", "value"),
     Input("base-year-input", "value"),
+    Input("old-road-routine-input", "value"),
+    Input("old-road-repair-input", "value"),
+    Input("old-road-repair-year-input", "value"),
+    Input("old-road-repair-every-input", "value"),
     prevent_initial_call=True,
 )
 def clear_old_results(*_changed: object) -> tuple:
@@ -1592,6 +1619,10 @@ def clear_old_results(*_changed: object) -> tuple:
     State("discount-rate-input", "value"),
     State("analysis-period-input", "value"),
     State("base-year-input", "value"),
+    State("old-road-routine-input", "value"),
+    State("old-road-repair-input", "value"),
+    State("old-road-repair-year-input", "value"),
+    State("old-road-repair-every-input", "value"),
     State("video-condition-store", "data"),
     prevent_initial_call=True,
 )
@@ -1600,6 +1631,7 @@ def run_cba_callback(
     adt, growth_rate_pct, traffic_pct_values,
     total_cost, construction_years,
     discount_rate_pct, analysis_period, base_year,
+    old_road_routine, repair_per_km, repair_year, repair_every_years,
     video_data,
 ):
     from engine.cba import run_cba
@@ -1614,6 +1646,8 @@ def run_cba_callback(
             traffic_pct_values=traffic_pct_values, total_cost=total_cost,
             construction_years=construction_years, discount_rate_pct=discount_rate_pct,
             analysis_period=analysis_period, base_year=base_year,
+            old_road_routine=old_road_routine, repair_per_km=repair_per_km, repair_year=repair_year,
+            repair_every_years=repair_every_years,
         )
     except ValueError as e:
         return (
@@ -1810,7 +1844,10 @@ def run_cba_callback(
 
         equity_ui = dbc.Card(dbc.CardBody(equity_children), className="mb-3")
 
-    left_result = html.Div([verdict_badge, metric_row])
+    left_result = html.Div([
+        verdict_badge, metric_row,
+        html.P(describe_old_road_upkeep(cba_results["old_road_upkeep"]), className="text-muted"),
+    ])
     right_panel = html.Div([metric_row, verdict_badge, equity_ui, charts_ui])
 
     return (

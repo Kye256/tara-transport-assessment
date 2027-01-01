@@ -85,8 +85,7 @@ PRICE_ELASTICITY_DEMAND = -0.5  # From Highway-1 model
 MAINTENANCE_COSTS = {
     "without_project": {
         "routine_annual": 2560,       # USD/km/year
-        "major_periodic": 600000,     # USD/km
-        "major_frequency_years": 10,
+        # No big repair is assumed: a person gives one, with its year, on each appraisal
     },
     "with_project": {
         "routine_annual": 4500,       # USD/km/year
