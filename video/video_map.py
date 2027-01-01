@@ -1,6 +1,7 @@
 """Map output and condition narrative generation."""
 
 from config.parameters import NARRATIVE_MODEL, NARRATIVE_UNAVAILABLE, VIDEO_MAX_RATED_GAP_S
+from video.vision_assess import most_common_condition
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
@@ -12,6 +13,11 @@ CONDITION_COLORS = {
     "poor": "#c4652a",
     "bad": "#a83a2f",
 }
+
+
+def _section_condition(frames: list[dict]) -> str:
+    """A section's condition: the most common rating of its frames, a tie going to the worse one."""
+    return most_common_condition([f["assessment"]["condition_class"] for f in frames])
 
 
 def aggregate_section_equity(section_frames: list[dict]) -> dict:
@@ -264,7 +270,6 @@ def frames_to_condition_geojson(
 
     sections: list[list[dict]] = []
     current_section = [geo_frames[0]]
-    current_condition = geo_frames[0]["assessment"]["condition_class"]
     current_surface = geo_frames[0]["assessment"]["surface_type"]
     section_distance_m = 0.0  # running distance in metres
 
@@ -292,7 +297,7 @@ def frames_to_condition_geojson(
                 should_break = True
 
         # Break on sustained condition change (if above min length)
-        elif current_length_km >= MIN_SECTION_KM and condition != current_condition:
+        elif current_length_km >= MIN_SECTION_KM and condition != _section_condition(current_section):
             # Look ahead: do the next SMOOTHING_WINDOW frames agree?
             lookahead = geo_frames[i:i + SMOOTHING_WINDOW]
             if len(lookahead) >= SMOOTHING_WINDOW and all(
@@ -303,7 +308,6 @@ def frames_to_condition_geojson(
         if should_break:
             sections.append(current_section)
             current_section = [frame]
-            current_condition = condition
             current_surface = surface
             section_distance_m = 0.0
         else:
@@ -325,7 +329,7 @@ def frames_to_condition_geojson(
     # ------------------------------------------------------------------
     features = []
     for idx, section_frames in enumerate(sections):
-        condition = section_frames[0]["assessment"]["condition_class"]
+        condition = _section_condition(section_frames)
         color = CONDITION_COLORS.get(condition, "#9a6b2f")
 
         # --- Dense LineString coordinates from trackpoints ---------------
@@ -391,8 +395,9 @@ def frames_to_condition_geojson(
                     all_distress.add(d)
 
         frame_indices = [f["frame_index"] for f in section_frames]
-        rep_idx = len(section_frames) // 2
-        rep_frame = section_frames[rep_idx]
+        # The frame shown is the one nearest the middle that has the section's own rating
+        alike = [i for i, f in enumerate(section_frames) if f["assessment"]["condition_class"] == condition]
+        rep_frame = section_frames[min(alike, key=lambda i: abs(i - len(section_frames) // 2))]
 
         # --- Equity aggregation -----------------------------------------------
         equity = aggregate_section_equity(section_frames)
