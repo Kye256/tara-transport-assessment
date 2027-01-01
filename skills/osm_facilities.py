@@ -174,7 +174,7 @@ def find_facilities(
         dict with facilities grouped by category
     """
     if not bbox:
-        return {"facilities": {}, "total_count": 0}
+        raise ValueError("bbox is missing: there is no place to search for facilities")
 
     _ensure_loaded()
 

@@ -5,7 +5,7 @@ Tests how CBA results change when key input variables are varied.
 
 import copy
 from typing import Optional
-from config.parameters import SENSITIVITY_VARIABLES, EOCK
+from config.parameters import DEFAULT_CONSTRUCTION_YEARS, SENSITIVITY_VARIABLES, EOCK
 from engine.cba import run_cba, calculate_npv
 
 
@@ -23,7 +23,13 @@ def run_sensitivity_analysis(
 
     Returns:
         Dict with single-variable results, switching values, and scenarios.
+
+    Raises:
+        ValueError: base_inputs has no base_adt, or run_cba refuses an input
     """
+    if base_inputs.get("base_adt") is None:
+        raise ValueError("base_adt is missing: the tests forecast traffic again from it")
+
     if variables_to_test is None:
         variables_to_test = list(SENSITIVITY_VARIABLES.keys())
 
@@ -32,6 +38,8 @@ def run_sensitivity_analysis(
     base_npv = base_result["npv"]
     base_eirr = base_result["eirr"]
     base_bcr = base_result["bcr"]
+    # Test changes to the growth the base case used, including one derived from GDP
+    base_inputs = base_inputs | {"growth_rate": base_result["traffic_forecast"]["growth_rate"]}
 
     single_variable_results = {}
     switching_values = {}
@@ -239,21 +247,16 @@ def _apply_change(
     inputs.pop("traffic_forecast", None)  # Force recompute
 
     if variable_name == "construction_cost":
-        inputs["construction_cost_total"] = inputs.get(
-            "construction_cost_total", 5_000_000
-        ) * (1 + change)
+        inputs["construction_cost_total"] *= 1 + change
 
     elif variable_name == "traffic_volume":
-        inputs["base_adt"] = inputs.get("base_adt", 3000) * (1 + change)
+        inputs["base_adt"] *= 1 + change
 
     elif variable_name == "traffic_growth":
-        base_growth = inputs.get("growth_rate", 0.035)
-        if base_growth is None:
-            base_growth = 0.035
         if is_absolute:
-            inputs["growth_rate"] = base_growth + change
+            inputs["growth_rate"] += change
         else:
-            inputs["growth_rate"] = base_growth * (1 + change)
+            inputs["growth_rate"] *= 1 + change
 
     elif variable_name == "voc_savings":
         # Adjust the gap between the with/without rates of the base case, which the app sets from surveyed condition
@@ -270,7 +273,7 @@ def _apply_change(
         extra_years = int(change)
         if extra_years == 0:
             return inputs  # No delay: keep the base case's spending profile
-        base_cy = inputs.get("construction_years", 3)
+        base_cy = inputs.get("construction_years", DEFAULT_CONSTRUCTION_YEARS)
         inputs["construction_years"] = base_cy + extra_years
         cy = inputs["construction_years"]
         inputs["construction_phasing"] = {i + 1: 1.0 / cy for i in range(cy)}
@@ -290,7 +293,7 @@ def _apply_value(base_inputs: dict, variable_name: str, value: float) -> dict:
         inputs["discount_rate"] = value
 
     elif variable_name == "construction_delay":
-        base_cy = inputs.get("construction_years", 3)
+        base_cy = inputs.get("construction_years", DEFAULT_CONSTRUCTION_YEARS)
         inputs["construction_years"] = base_cy + int(value)
         cy = inputs["construction_years"]
         inputs["construction_phasing"] = {i + 1: 1.0 / cy for i in range(cy)}

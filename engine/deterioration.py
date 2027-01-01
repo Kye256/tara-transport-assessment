@@ -357,7 +357,8 @@ def get_deterioration_summary(
     analysis_period: int = 20,
     construction_years: int = 3,
     road_name: str = "Road",
-    road_length_km: float = 10.0,
+    *,
+    road_length_km: float,
     rainfall_zone: str = "moderate",
     material_quality: str = "average",
 ) -> dict:

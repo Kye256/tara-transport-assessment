@@ -240,7 +240,7 @@ def assess_road(
         "total_frames_assessed": len(frames),
         "frames_unassessed": len(failed),
         "condition_distribution": condition_counts,
-        "average_iri": round(sum(iris) / len(iris), 1) if iris else 0,
+        "average_iri": round(sum(iris) / len(iris), 1) if iris else None,
         "dominant_surface": surface_counts.most_common(1)[0][0] if surface_counts else "unknown",
         "dominant_condition": Counter(conditions).most_common(1)[0][0] if conditions else "unknown",
         "distress_types_found": sorted(all_distress),

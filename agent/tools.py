@@ -19,8 +19,8 @@ from config.parameters import (
     CONSTRUCTION_COST_BENCHMARKS,
     ROAD_CAPACITY,
     IRI_BENCHMARKS,
-    DEFAULT_TRAFFIC_GROWTH_RATE,
-    VEHICLE_CLASSES,
+    DEFAULT_CONSTRUCTION_YEARS,
+    EOCK,
 )
 
 
@@ -264,14 +264,14 @@ TOOL_DEFINITIONS = [
                 },
                 "facilities_data": {
                     "type": "object",
-                    "description": "Facilities data from find_facilities (optional)",
+                    "description": "Facilities data from find_facilities. Without it no score can be given.",
                 },
                 "cba_results": {
                     "type": "object",
                     "description": "CBA results from run_cba (optional)",
                 },
             },
-            "required": ["road_data"],
+            "required": ["road_data", "facilities_data"],
         },
     },
     {
@@ -337,6 +337,18 @@ def execute_tool(tool_name: str, tool_input: dict) -> dict[str, Any]:
 
 
 # --- Individual Tool Implementations ---
+
+def _assumed(tool_input: dict, growth_rate: float, *, discounted: bool = True) -> str:
+    """One line naming each standard value used because the request did not give one, or nothing."""
+    used = []
+    if tool_input.get("growth_rate") is None:
+        used.append(f"traffic growth {growth_rate:.1%} a year, from GDP")
+    if discounted and tool_input.get("discount_rate") is None:
+        used.append(f"discount rate {EOCK:.1%}")
+    if tool_input.get("construction_years") is None:
+        used.append(f"construction period {DEFAULT_CONSTRUCTION_YEARS} years")
+    return f"\n  Not given, so assumed: {'; '.join(used)}" if used else ""
+
 
 def _exec_search_road(tool_input: dict) -> dict:
     road_name = tool_input["road_name"]
@@ -433,8 +445,8 @@ def _exec_forecast_traffic(tool_input: dict) -> dict:
     result = forecast_traffic(
         base_adt=tool_input["base_adt"],
         growth_rate=tool_input.get("growth_rate"),
-        road_length_km=tool_input.get("road_length_km", 10.0),
-        construction_years=tool_input.get("construction_years", 3),
+        road_length_km=tool_input["road_length_km"],
+        construction_years=tool_input.get("construction_years", DEFAULT_CONSTRUCTION_YEARS),
         road_type=tool_input.get("road_type", "two_lane_paved"),
     )
 
@@ -446,6 +458,7 @@ def _exec_forecast_traffic(tool_input: dict) -> dict:
             f"Final year ADT={result['summary']['final_year_adt']}, "
             f"Growth={result['growth_rate']:.1%}, "
             f"Capacity warnings: {result['summary']['years_with_capacity_issues']}"
+            f"{_assumed(tool_input, result['growth_rate'], discounted=False)}"
         ),
         "_full_result": result,
     }
@@ -457,8 +470,8 @@ def _exec_run_cba(tool_input: dict) -> dict:
         construction_cost_total=tool_input["construction_cost_total"],
         base_adt=tool_input["base_adt"],
         growth_rate=tool_input.get("growth_rate"),
-        construction_years=tool_input.get("construction_years", 3),
-        discount_rate=tool_input.get("discount_rate", 0.12),
+        construction_years=tool_input.get("construction_years", DEFAULT_CONSTRUCTION_YEARS),
+        discount_rate=tool_input.get("discount_rate", EOCK),
     )
 
     # Truncate for API
@@ -472,6 +485,7 @@ def _exec_run_cba(tool_input: dict) -> dict:
             f"  FYRR: {result['summary']['fyrr_pct']}%\n"
             f"  NPV/km: ${result['npv_per_km']:,.0f}\n"
             f"  Recommendation: {result['summary']['recommendation']}"
+            f"{_assumed(tool_input, result['traffic_forecast']['growth_rate'])}"
         ),
         "_full_result": result,
     }
@@ -483,7 +497,7 @@ def _exec_run_sensitivity(tool_input: dict) -> dict:
         "construction_cost_total": tool_input["construction_cost_total"],
         "base_adt": tool_input["base_adt"],
         "growth_rate": tool_input.get("growth_rate"),
-        "construction_years": tool_input.get("construction_years", 3),
+        "construction_years": tool_input.get("construction_years", DEFAULT_CONSTRUCTION_YEARS),
     }
     variables = tool_input.get("variables_to_test")
 
