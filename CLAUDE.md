@@ -91,6 +91,7 @@ These hold for all work in this repository. `tools/rule_checks.py` checks rules 
 - Type hints on all functions
 - Docstrings on all public functions
 - Config values in config/parameters.py, not hardcoded
+- Changing a Claude model follows `docs/MODEL_UPDATES.md`: never automatic, one use per pull request, compared with the old model first
 - All costs in USD, distances in km
 - Economic parameters: EOCK 12%, FEP 7.5%, NTP 1%
 - Road condition must never be assessed from downscaled images. Send dashcam frames (or carriageway crops) at native resolution; current Claude models accept up to 2576 px long edge / 4784 visual tokens, so a full 1920x1080 frame fits as-is (~2,700 tokens). Surface type comes from the road inventory, not per-frame vision.
