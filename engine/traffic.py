@@ -17,6 +17,7 @@ from config.parameters import (
     VOT_RATES,
     DEFAULT_CONSTRUCTION_YEARS,
 )
+from engine.checks import require_number, require_split, require_years
 
 
 def forecast_traffic(
@@ -24,7 +25,8 @@ def forecast_traffic(
     growth_rate: Optional[float] = None,
     analysis_period: int = ANALYSIS_PERIOD,
     construction_years: int = DEFAULT_CONSTRUCTION_YEARS,
-    road_length_km: float = 10.0,
+    *,
+    road_length_km: float,
     vehicle_split: Optional[dict[str, float]] = None,
     gdp_growth: Optional[float] = None,
     gdp_elasticity: Optional[float] = None,
@@ -51,6 +53,9 @@ def forecast_traffic(
 
     Returns:
         Dict with yearly forecasts, vehicle-km, capacity warnings.
+
+    Raises:
+        ValueError: an input is missing, not a number or impossible; the message names it
     """
     # Determine growth rate
     if growth_rate is None:
@@ -66,6 +71,14 @@ def forecast_traffic(
             "HGV": 0.20,
             "Semi_Trailers": 0.10,
         }
+
+    require_number("base_adt", base_adt, at_least=0)
+    require_number("growth_rate", growth_rate, above=-1)
+    require_number("road_length_km", road_length_km, above=0)
+    require_years("construction_years", construction_years)
+    require_years("analysis_period", analysis_period)
+    construction_years, analysis_period = int(construction_years), int(analysis_period)
+    require_split(vehicle_split)
 
     # Calculate generalised cost change for generated traffic
     gen_cost_change = calculate_generalised_cost_change(

@@ -829,20 +829,17 @@ def _pdf_deterioration(pdf, cba_results, condition_data=None):
         from engine.deterioration import create_deterioration_chart, SURFACE_MAP
 
         # Reconstruct IRI and surface from summary
-        iri_current = det_summary.get("iri_current", 8.0)
-        surface_type = det_summary.get("surface_type", "paved_fair")
+        iri_current = det_summary["iri_current"]
+        surface_type = det_summary["surface_type"]
         # Get ADT from cba_results traffic forecast
-        adt = 1000.0
-        tf = cba_results.get("traffic_forecast", {})
-        if tf.get("base_adt"):
-            adt = float(tf["base_adt"])
+        adt = float(cba_results["traffic_forecast"]["base_adt"])
 
         fig = create_deterioration_chart(
             iri_current=iri_current,
             surface_type=surface_type,
             adt=adt,
-            analysis_period=det_summary.get("analysis_period", 20),
-            construction_years=det_summary.get("construction_years", 3),
+            analysis_period=det_summary["analysis_period"],
+            construction_years=det_summary["construction_years"],
             road_name=det_summary.get("road_name", "Road"),
         )
 

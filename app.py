@@ -32,6 +32,7 @@ from config.parameters import (
     MAINTENANCE_COSTS,
     SENSITIVITY_VARIABLES,
 )
+from engine.inputs import appraisal_inputs, known_road_length_km
 from video.datasets import scan_datasets
 
 # Pre-scan video datasets at startup
@@ -918,12 +919,14 @@ IRI_DEFAULTS = {"good": 3.0, "fair": 6.0, "poor": 11.0, "very_poor": 16.0}
     prevent_initial_call=True,
 )
 def store_manual_condition(surface_type, condition_rating, iri_override):
-    """Store manual condition selections into condition-store."""
-    iri = float(iri_override) if iri_override else IRI_DEFAULTS.get(condition_rating, 11.0)
+    """Store manual condition selections into condition-store, or nothing until both are chosen."""
+    if not surface_type or condition_rating not in IRI_DEFAULTS:
+        return None
+    iri = float(iri_override) if iri_override else IRI_DEFAULTS[condition_rating]
     return {
         "source": "manual",
-        "surface_type": surface_type or "gravel",
-        "condition_rating": condition_rating or "poor",
+        "surface_type": surface_type,
+        "condition_rating": condition_rating,
         "iri": iri,
         "overall_condition": _iri_to_score(iri),
     }
@@ -1413,12 +1416,11 @@ def show_video_success_banners(success):
     Output("cost-per-km-display", "children"),
     Input("total-cost-input", "value"),
     Input("road-data-store", "data"),
+    Input("video-condition-store", "data"),
 )
-def update_cost_per_km(total_cost, road_data):
-    length = 10.0
-    if road_data and road_data.get("total_length_km"):
-        length = road_data["total_length_km"]
-    if total_cost and length > 0:
+def update_cost_per_km(total_cost, road_data, video_data):
+    length = known_road_length_km(road_data, video_data)
+    if total_cost and length:
         return html.Span(f"${total_cost / length:,.0f}/km", className="tara-metric-value positive",
                          style={"fontSize": "0.9rem"})
     return html.Span("\u2014")
@@ -1539,14 +1541,13 @@ def validate_traffic(adt):
     Input("discount-rate-input", "value"),
     Input("analysis-period-input", "value"),
     State("road-data-store", "data"),
+    State("video-condition-store", "data"),
 )
-def validate_costs(total_cost, discount_rate_pct, analysis_period, road_data):
+def validate_costs(total_cost, discount_rate_pct, analysis_period, road_data, video_data):
     """Show warnings for unusual cost/parameter values."""
     warnings = []
-    length = 10.0
-    if road_data and road_data.get("total_length_km"):
-        length = road_data["total_length_km"]
-    if total_cost and length > 0:
+    length = known_road_length_km(road_data, video_data)
+    if total_cost and length:
         cost_per_km = total_cost / length
         if cost_per_km < 50000:
             warnings.append(f"Cost per km (${cost_per_km:,.0f}) seems very low for Uganda.")
@@ -1608,24 +1609,20 @@ def run_cba_callback(
     )
     from config.parameters import VOC_RATES
 
-    if not adt or not total_cost:
+    try:
+        cba_inputs = appraisal_inputs(
+            road_data=road_data, video_data=video_data, adt=adt, growth_rate_pct=growth_rate_pct,
+            traffic_pct_values=traffic_pct_values, total_cost=total_cost,
+            construction_years=construction_years, discount_rate_pct=discount_rate_pct,
+            analysis_period=analysis_period, base_year=base_year,
+        )
+    except ValueError as e:
         return (
-            dbc.Alert("Please enter traffic (ADT) and construction cost.", color="warning"),
+            dbc.Alert(str(e), color="warning"),
             no_update, no_update, no_update, no_update, no_update,
         )
-
-    road_length = 10.0
-    if road_data and road_data.get("total_length_km"):
-        road_length = road_data["total_length_km"]
-
-    # Override road length from video pipeline if available
-    if video_data and "interventions" in video_data:
-        video_length = video_data["interventions"].get("route_summary", {}).get("total_length_km")
-        if video_length and video_length > 0:
-            road_length = video_length
-
-    growth_rate = (growth_rate_pct or 3.5) / 100.0
-    discount_rate = (discount_rate_pct or 12.0) / 100.0
+    road_length = cba_inputs["road_length_km"]
+    discount_rate = cba_inputs["discount_rate"]
 
     # IRI-based VOC scaling: adjust "without project" rates based on measured IRI
     # Default VOC_RATES["without_project"] assumes worst case (IRI ~14).
@@ -1646,28 +1643,6 @@ def run_cba_callback(
             for vc in voc_wo
         }
 
-    # Build vehicle split from per-class percentage inputs
-    vehicle_split = None
-    if traffic_pct_values:
-        raw_split = {}
-        for i, vc in enumerate(VEHICLE_CLASSES):
-            pct = traffic_pct_values[i] if i < len(traffic_pct_values) else 0
-            raw_split[vc] = float(pct or 0)
-        total_pct = sum(raw_split.values())
-        if total_pct > 0:
-            vehicle_split = {vc: v / total_pct for vc, v in raw_split.items()}
-
-    cba_inputs = {
-        "base_adt": float(adt),
-        "growth_rate": growth_rate,
-        "road_length_km": road_length,
-        "construction_cost_total": float(total_cost),
-        "construction_years": int(construction_years or 3),
-        "discount_rate": discount_rate,
-        "analysis_period": int(analysis_period or 20),
-        "base_year": int(base_year or 2026),
-        "vehicle_split": vehicle_split,
-    }
     if voc_without_override:
         cba_inputs["voc_without"] = voc_without_override
 
@@ -1684,12 +1659,13 @@ def run_cba_callback(
 
     # Equity
     equity_results = None
+    equity_ui = html.Div()
     try:
         equity_results = calculate_equity_score(
             road_data or {}, facilities_data, pop_data, cba_results
         )
-    except Exception:
-        pass
+    except ValueError as e:
+        equity_ui = dbc.Alert(f"{str(e).capitalize()}.", color="info")
 
     s = cba_results.get("summary", {})
     viable = s.get("economically_viable", False)
@@ -1738,16 +1714,19 @@ def run_cba_callback(
             )
             # Extract IRI and surface from condition data
             det_iri = None
-            det_surface = "paved_fair"
+            det_surface = None
             if condition_data:
                 det_iri = condition_data.get("iri") or condition_data.get("overall_iri_estimate")
                 if isinstance(det_iri, dict):
-                    det_iri = det_iri.get("mid") or det_iri.get("max") or 8.0
+                    det_iri = det_iri.get("mid") or det_iri.get("max")
                 raw_surface = condition_data.get("surface_type", "")
                 if isinstance(raw_surface, str):
-                    det_surface = SURFACE_MAP.get(raw_surface.lower(), "paved_fair")
+                    det_surface = SURFACE_MAP.get(raw_surface.lower())
 
-            if det_iri is not None and isinstance(det_iri, (int, float)):
+            if det_surface is None or not isinstance(det_iri, (int, float)):
+                chart_children.append(dbc.Alert(
+                    "No deterioration forecast: the road's roughness or surface type is not known.", color="info"))
+            else:
                 road_name = ""
                 if road_data:
                     road_name = road_data.get("name") or road_data.get("road_name") or "Road"
@@ -1755,9 +1734,9 @@ def run_cba_callback(
                     iri_current=float(det_iri),
                     surface_type=det_surface,
                     adt=float(adt),
-                    analysis_period=int(analysis_period or 20),
-                    construction_years=int(construction_years or 3),
-                    base_year=int(base_year or 2026),
+                    analysis_period=analysis_period,
+                    construction_years=construction_years,
+                    base_year=base_year,
                     road_name=road_name,
                 )
                 chart_children.append(
@@ -1771,8 +1750,8 @@ def run_cba_callback(
                     iri_current=float(det_iri),
                     surface_type=det_surface,
                     adt=float(adt),
-                    analysis_period=int(analysis_period or 20),
-                    construction_years=int(construction_years or 3),
+                    analysis_period=analysis_period,
+                    construction_years=construction_years,
                     road_name=road_name,
                     road_length_km=road_length,
                 )
@@ -1786,7 +1765,6 @@ def run_cba_callback(
         pass
 
     # Equity card with non-population inputs only
-    equity_ui = html.Div()
     if equity_results:
         eq_score = equity_results.get("overall_score", 0)
         if eq_score <= 25:
@@ -1970,7 +1948,7 @@ def update_sensitivity(cost_chg, traffic_chg, growth_chg,
     if traffic_chg:
         modified["base_adt"] *= (1 + traffic_chg / 100.0)
     if growth_chg:
-        modified["growth_rate"] = modified.get("growth_rate", 0.035) + growth_chg / 100.0
+        modified["growth_rate"] += growth_chg / 100.0
 
     try:
         new = _run_cba(**modified)

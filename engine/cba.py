@@ -19,13 +19,15 @@ from config.parameters import (
     DEFAULT_CONSTRUCTION_PHASING,
     SCF,
 )
+from engine.checks import require_number, require_rates, require_split, require_years
 from engine.traffic import forecast_traffic
 
 
 def run_cba(
+    *,
+    road_length_km: float,
+    construction_cost_total: float,
     traffic_forecast: Optional[dict] = None,
-    road_length_km: float = 10.0,
-    construction_cost_total: float = 5_000_000.0,
     construction_years: int = DEFAULT_CONSTRUCTION_YEARS,
     construction_phasing: Optional[dict[int, float]] = None,
     discount_rate: float = EOCK,
@@ -49,10 +51,10 @@ def run_cba(
     Run a full cost-benefit analysis for a road project.
 
     Args:
-        traffic_forecast: Pre-computed forecast from engine.traffic.forecast_traffic().
-            If None, will be computed from base_adt and growth_rate.
         road_length_km: Road length in km
         construction_cost_total: Total financial construction cost (USD)
+        traffic_forecast: Pre-computed forecast from engine.traffic.forecast_traffic().
+            If None, will be computed from base_adt and growth_rate.
         construction_years: Number of construction years
         construction_phasing: Dict {year_number: share}, e.g. {1: 0.4, 2: 0.3, 3: 0.3}.
             Must give a share for each construction year and add up to 1.
@@ -61,7 +63,7 @@ def run_cba(
         analysis_period: Years of operation
         base_year: Calendar base year
         base_adt: Base ADT (used if traffic_forecast is None)
-        growth_rate: Traffic growth rate (used if traffic_forecast is None)
+        growth_rate: Traffic growth rate (used if traffic_forecast is None). If None, derived from GDP.
         vehicle_split: Vehicle class shares
         voc_without/with: VOC rates (USD/veh-km) by class
         vot_without/with: VoT rates (USD/veh-km) by class
@@ -72,7 +74,18 @@ def run_cba(
 
     Returns:
         Dict with NPV, EIRR, BCR, FYRR, year-by-year cashflows, summary.
+
+    Raises:
+        ValueError: an input is missing, not a number or impossible; the message names it
     """
+    require_number("road_length_km", road_length_km, above=0)
+    require_number("construction_cost_total", construction_cost_total, above=0)
+    require_number("discount_rate", discount_rate, at_least=0)
+    require_number("residual_value_factor", residual_value_factor, at_least=0)
+    require_years("construction_years", construction_years)
+    require_years("analysis_period", analysis_period)
+    construction_years, analysis_period = int(construction_years), int(analysis_period)
+
     if construction_phasing is None:
         construction_phasing = construction_phasing_for(construction_years)
     _check_phasing(construction_phasing, construction_years)
@@ -90,6 +103,7 @@ def run_cba(
             vehicle_split=vehicle_split,
             base_year=base_year,
         )
+    _check_forecast(traffic_forecast)
 
     # Apply defaults
     voc_wo = voc_without or VOC_RATES["without_project"]
@@ -100,6 +114,12 @@ def run_cba(
     acc_w = accident_with or ACCIDENT_RATES["with_project"]
     maint_wo = maintenance_without or MAINTENANCE_COSTS["without_project"]
     maint_w = maintenance_with or MAINTENANCE_COSTS["with_project"]
+
+    for name, rates in (
+        ("voc_without", voc_wo), ("voc_with", voc_w), ("vot_without", vot_wo), ("vot_with", vot_w),
+        ("accident_without", acc_wo), ("accident_with", acc_w),
+    ):
+        require_rates(name, rates)
 
     # Convert construction cost to economic prices
     econ_construction_cost = financial_to_economic(construction_cost_total)
@@ -271,6 +291,14 @@ def construction_phasing_for(construction_years: int) -> dict[int, float]:
     if construction_years == len(DEFAULT_CONSTRUCTION_PHASING):
         return dict(DEFAULT_CONSTRUCTION_PHASING)
     return {year: 1.0 / construction_years for year in range(1, construction_years + 1)}
+
+
+def _check_forecast(forecast: dict) -> None:
+    """Raise ValueError if a forecast has a gap in its traffic or its vehicle split."""
+    require_split(forecast["vehicle_split"])
+    for year in forecast["yearly"]:
+        for key in ("normal_adt", "generated_adt"):
+            require_number(f"traffic_forecast {year['calendar_year']} {key}", year[key], at_least=0)
 
 
 def _check_phasing(phasing: dict[int, float], construction_years: int) -> None:

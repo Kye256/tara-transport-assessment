@@ -29,8 +29,15 @@ def calculate_equity_score(
 
     Returns:
         Dict with overall score, active indices, classification, and breakdown
+
+    Raises:
+        ValueError: the road length or the facility search is missing
     """
-    road_length = road_data.get("total_length_km", 10.0) if road_data else 10.0
+    road_length = (road_data or {}).get("total_length_km")
+    if not road_length:
+        raise ValueError("equity is not scored: the road length is missing")
+    if not facilities_data or facilities_data.get("total_count") is None:
+        raise ValueError("equity is not scored: there is no search for facilities along this road")
 
     accessibility = _accessibility_index(road_length, facilities_data)
     facility_access = _facility_access_index(facilities_data)
@@ -93,7 +100,7 @@ def get_equity_summary(equity_results: dict) -> str:
 
 def _accessibility_index(
     road_length_km: float,
-    facilities_data: Optional[dict],
+    facilities_data: dict,
 ) -> float:
     """
     Accessibility index (0-100): time saved reaching facilities.
@@ -110,25 +117,17 @@ def _accessibility_index(
     time_score = min(100, (time_saved_min / 30) * 100)
 
     # Bonus for facilities served
-    facility_count = 0
-    if facilities_data:
-        facility_count = facilities_data.get("total_count", 0)
-
-    facility_bonus = min(20, facility_count * 0.5)
+    facility_bonus = min(20, facilities_data["total_count"] * 0.5)
 
     return min(100, time_score + facility_bonus)
 
 def _facility_access_index(
-    facilities_data: Optional[dict],
+    facilities_data: dict,
 ) -> float:
     """
     Facility access index (0-100): facilities within corridor.
     """
-    if not facilities_data:
-        return 30.0  # Default
-
-    total_facilities = facilities_data.get("total_count", 0)
-    return min(100, total_facilities * 2)
+    return min(100, facilities_data["total_count"] * 2)
 
 
 def _classify_score(score: int) -> str:
