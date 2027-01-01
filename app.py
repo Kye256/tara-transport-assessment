@@ -58,7 +58,7 @@ app = dash.Dash(
     title="TARA — Transport Assessment & Road Appraisal",
 )
 server = app.server
-server.config["MAX_CONTENT_LENGTH"] = 3 * 1024 * 1024 * 1024  # 3 GB
+server.config["MAX_CONTENT_LENGTH"] = 64 * 1024 * 1024  # the page's own data reaches a few MB; refuse far more
 
 STEP_LABELS = [
     "Road",
@@ -958,36 +958,22 @@ def populate_preset_paths(preset):
     prevent_initial_call=True,
 )
 def update_video_upload_status(video_path, gpx_path):
-    """Show which paths are set and enable the run button when both present."""
-    parts = []
-    has_video = False
-    has_gpx = False
-
-    if video_path and video_path.strip():
-        vp = video_path.strip()
-        if os.path.exists(vp):
-            if os.path.isdir(vp):
-                mp4s = [f for f in os.listdir(vp) if f.lower().endswith((".mp4", ".avi", ".mov"))]
-                parts.append(html.Small(f"Video path: {len(mp4s)} clips in {os.path.basename(vp)}/", className="text-success me-3"))
-            else:
-                parts.append(html.Small(f"Video path: {os.path.basename(vp)}", className="text-success me-3"))
-            has_video = True
-        else:
-            parts.append(html.Small("Video path not found", className="text-danger me-3"))
-
-    if gpx_path and gpx_path.strip():
-        gp = gpx_path.strip()
-        if os.path.exists(gp):
-            parts.append(html.Small(f"GPX path: {os.path.basename(gp)}", className="text-success"))
-            has_gpx = True
-        else:
-            parts.append(html.Small("GPX path not found", className="text-danger"))
-
-    both_ready = has_video and has_gpx
-    return html.Div(parts), not both_ready
+    """Name the chosen survey's files and enable the run button, only for a survey that was scanned at start."""
+    if not _is_known_dataset(video_path, gpx_path):
+        return html.Div(), True
+    clips = [f for f in os.listdir(video_path) if f.lower().endswith((".mp4", ".avi", ".mov"))]
+    return html.Div([
+        html.Small(f"Video path: {len(clips)} clips in {os.path.basename(video_path)}/", className="text-success me-3"),
+        html.Small(f"GPX path: {os.path.basename(gpx_path)}", className="text-success"),
+    ]), False
 
 
 # --- Step 2: Cache status ---
+
+def _is_known_dataset(video_path: str | None, gpx_path: str | None) -> bool:
+    """True when both paths belong to one scanned dataset. The page cannot point the app at any other file."""
+    return any((d["clips_dir"], d["gpx_path"]) == (video_path, gpx_path) for d in _DATASETS)
+
 
 def _check_cache_status(video_path: str, gpx_path: str) -> dict:
     """Check cache status for a dataset. Returns info dict."""
@@ -1029,7 +1015,7 @@ def _check_cache_status(video_path: str, gpx_path: str) -> dict:
 )
 def show_cache_status(video_path, gpx_path):
     """Show cache status when dataset paths are set."""
-    if not video_path or not gpx_path:
+    if not _is_known_dataset(video_path, gpx_path):
         return html.Div(), {"display": "none"}
 
     info = _check_cache_status(video_path.strip(), gpx_path.strip())
@@ -1114,30 +1100,10 @@ def run_video_pipeline(n_clicks, force_reanalyse, video_path_input, gpx_path_inp
     if trigger == "run-video-btn" and not n_clicks:
         raise dash.exceptions.PreventUpdate
 
-    video_path = None
-    gpx_path = None
-
-    if video_path_input and video_path_input.strip():
-        vp = video_path_input.strip()
-        if not os.path.exists(vp):
-            return (
-                dbc.Alert(f"Video path not found: {vp}", color="danger"),
-                no_update, no_update, no_update, no_update, no_update, no_update,
-            )
-        video_path = vp
-
-    if gpx_path_input and gpx_path_input.strip():
-        gp = gpx_path_input.strip()
-        if not os.path.exists(gp):
-            return (
-                dbc.Alert(f"GPX path not found: {gp}", color="danger"),
-                no_update, no_update, no_update, no_update, no_update, no_update,
-            )
-        gpx_path = gp
-
-    if not video_path or not gpx_path:
+    video_path, gpx_path = video_path_input, gpx_path_input
+    if not _is_known_dataset(video_path, gpx_path):
         return (
-            dbc.Alert("Please provide both video and GPX paths.", color="warning"),
+            dbc.Alert("Choose a survey from the list.", color="warning"),
             no_update, no_update, no_update, no_update, no_update, no_update,
         )
 
@@ -2482,4 +2448,5 @@ def show_report_summary(cba_results, current_step, road_data, facilities_data, p
 # ============================================================
 
 if __name__ == "__main__":
-    app.run(debug=True, port=8050)
+    # Debug mode runs any code typed into the page, so it is off unless asked for
+    app.run(debug=os.environ.get("TARA_DEBUG") == "1", port=8050)

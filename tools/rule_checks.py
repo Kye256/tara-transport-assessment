@@ -86,16 +86,20 @@ def check_sealed_path(root: Path) -> list[str]:
     return found
 
 
-SECRET_ASSIGNMENT = re.compile(r"(?:SECRET_ACCESS_KEY|ACCESS_KEY_ID)[\"']?\s*[=:]\s*[\"']?[A-Za-z0-9/+]{16,}")
+SECRET_ASSIGNMENT = re.compile(
+    r"(?i:SECRET_ACCESS_KEY|ACCESS_KEY_ID)[\"']?\s*[=:]\s*[\"']?[A-Za-z0-9/+]{16,}"  # a storage key given a value
+    r"|sk-ant-[A-Za-z0-9_-]{16,}"                                                   # a Claude key or token
+    r"|-----BEGIN [A-Z ]*PRIVATE KEY-----"                                          # also inside a JSON key file
+)
 SECRET_SKIP_DIRS = frozenset({"venv", ".venv", ".git", "node_modules", "__pycache__"})
 SECRET_MAX_BYTES = 1_000_000
 
 
 def check_no_secrets(root: Path) -> list[str]:
-    """Report lines in any text file that give an access key name a literal value.
+    """Report lines in any text file that hold an access key.
 
-    Looks for a name ending in SECRET_ACCESS_KEY or ACCESS_KEY_ID followed by 16 or
-    more key characters. The report gives the place and never repeats the value.
+    Looks for a name ending in SECRET_ACCESS_KEY or ACCESS_KEY_ID, in either case, followed by
+    16 or more key characters, for Claude keys, and for private key blocks. The report gives the place and never repeats the value.
     """
     root = Path(root)
     found = []
