@@ -54,32 +54,33 @@ IRI_CAP = {
     "earth": 30.0,
 }
 
-# Post-construction IRI for with-project scenario (m/km)
-POST_CONSTRUCTION_IRI = {
-    "paved_good": 2.5,
-    "paved_fair": 3.0,
-    "paved_poor": 3.0,
-    "gravel": 6.0,
-    "earth": 8.0,
-}
+# The finished road (m/km, and growth a year). These follow what is built, not the surface of the road today.
+SEALED_IRI_WHEN_OPENED = 3.0
+SEALED_IRI_AFTER_RESURFACING = 4.0
+WITH_PROJECT_K = {"sealed": 0.035, "gravel": 0.06}  # slower than the old road's, due to better construction
 
-# With-project deterioration rate (slower due to better construction)
-WITH_PROJECT_K = {
-    "paved_good": 0.03,
-    "paved_fair": 0.035,
-    "paved_poor": 0.035,
-    "gravel": 0.06,
-    "earth": 0.08,
-}
 
-# Periodic maintenance resets IRI to this value (m/km)
-MAINTENANCE_RESET_IRI = {
-    "paved_good": 3.5,
-    "paved_fair": 4.0,
-    "paved_poor": 4.0,
-    "gravel": 8.0,
-    "earth": 10.0,
-}
+def _with_project_settings(new_road: dict, iri_current: float) -> dict:
+    """
+    How the finished road's roughness behaves, as arguments for predict_with_maintenance.
+
+    A sealed road uses the standard values and is never forecast rougher than today when it opens. A gravel
+    road follows the person's figures: it rises between regravellings around the average roughness they gave.
+
+    Args:
+        new_road: The new_road part of run_cba's result
+        iri_current: Roughness of the road today, m/km
+    """
+    every = int(new_road["periodic_frequency_years"])
+    if new_road["surface"] == "gravel":
+        k = WITH_PROJECT_K["gravel"]
+        start = new_road["iri"] * every / sum(np.exp(k * year) for year in range(every))
+        reset, cap = start, IRI_CAP["gravel"]
+    else:
+        k, reset, cap = WITH_PROJECT_K["sealed"], SEALED_IRI_AFTER_RESURFACING, IRI_CAP["paved_fair"]
+        start = min(SEALED_IRI_WHEN_OPENED, iri_current)
+    return {"post_construction_iri": float(start), "with_project_k": k, "maintenance_interval": every,
+            "maintenance_reset_iri": float(reset), "cap": cap}
 
 
 def compute_k(
@@ -208,6 +209,8 @@ def create_deterioration_chart(
     road_name: str = "Road",
     rainfall_zone: str = "moderate",
     material_quality: str = "average",
+    *,
+    new_road: dict,
 ) -> go.Figure:
     """
     Create a Plotly chart showing IRI deterioration over time.
@@ -218,7 +221,7 @@ def create_deterioration_chart(
 
     Args:
         iri_current: Current IRI (m/km)
-        surface_type: Mapped surface type
+        surface_type: Mapped surface type of the road today
         adt: Average daily traffic
         analysis_period: Years of analysis
         construction_years: Construction duration
@@ -226,16 +229,14 @@ def create_deterioration_chart(
         road_name: Road name for title
         rainfall_zone: Rainfall zone
         material_quality: Material quality
+        new_road: The new_road part of run_cba's result: the finished road's surface, roughness and upkeep
 
     Returns:
         Plotly Figure
     """
     k = compute_k(surface_type, adt, rainfall_zone, material_quality)
     cap_do_nothing = IRI_CAP.get(surface_type, 20.0)
-    cap_with = IRI_CAP.get(surface_type, 16.0)
-    post_iri = POST_CONSTRUCTION_IRI.get(surface_type, 3.0)
-    wp_k = WITH_PROJECT_K.get(surface_type, 0.035)
-    maint_iri = MAINTENANCE_RESET_IRI.get(surface_type, 4.0)
+    finished = _with_project_settings(new_road, iri_current)
 
     # Do-nothing curve
     iri_do_nothing = predict_iri(iri_current, analysis_period, k, cap_do_nothing)
@@ -246,11 +247,7 @@ def create_deterioration_chart(
         years=analysis_period,
         k=k,
         construction_years=construction_years,
-        post_construction_iri=post_iri,
-        with_project_k=wp_k,
-        maintenance_interval=10,
-        maintenance_reset_iri=maint_iri,
-        cap=cap_with,
+        **finished,
     )
 
     years = np.arange(analysis_period + 1) + base_year
@@ -359,6 +356,7 @@ def get_deterioration_summary(
     road_name: str = "Road",
     *,
     road_length_km: float,
+    new_road: dict,
     rainfall_zone: str = "moderate",
     material_quality: str = "average",
 ) -> dict:
@@ -372,10 +370,7 @@ def get_deterioration_summary(
     """
     k = compute_k(surface_type, adt, rainfall_zone, material_quality)
     cap_do_nothing = IRI_CAP.get(surface_type, 20.0)
-    cap_with = IRI_CAP.get(surface_type, 16.0)
-    post_iri = POST_CONSTRUCTION_IRI.get(surface_type, 3.0)
-    wp_k = WITH_PROJECT_K.get(surface_type, 0.035)
-    maint_iri = MAINTENANCE_RESET_IRI.get(surface_type, 4.0)
+    finished = _with_project_settings(new_road, iri_current)
 
     iri_do_nothing = predict_iri(iri_current, analysis_period, k, cap_do_nothing)
     iri_with_project, _ = predict_with_maintenance(
@@ -383,11 +378,7 @@ def get_deterioration_summary(
         years=analysis_period,
         k=k,
         construction_years=construction_years,
-        post_construction_iri=post_iri,
-        with_project_k=wp_k,
-        maintenance_interval=10,
-        maintenance_reset_iri=maint_iri,
-        cap=cap_with,
+        **finished,
     )
 
     # Years until IRI exceeds 10 (poor) in do-nothing
@@ -410,7 +401,9 @@ def get_deterioration_summary(
         "avg_iri_saving": round(avg_iri_saving, 1),
         "years_until_poor": years_until_poor,
         "deterioration_rate_k": round(k, 4),
-        "post_construction_iri": round(post_iri, 1),
+        "post_construction_iri": round(finished["post_construction_iri"], 1),
+        "iri_with_project_mean": round(float(np.mean(iri_with_project[construction_years:])), 1),
+        "new_road": new_road,
         "surface_type": surface_type,
         "road_name": road_name,
         "road_length_km": round(road_length_km, 1),
@@ -461,16 +454,18 @@ def generate_narrative(summary: dict) -> str:
     elif iri_now >= 10:
         parts.append("The road is already in poor condition and deteriorating further.")
 
+    gap = (f"a saving of {saving:.1f} m/km in roughness" if saving >= 0
+           else f"so the finished road is then {-saving:.1f} m/km rougher than the old one")
     parts.append(
         f"By year {period}, the do-nothing IRI is projected to reach {iri_end_dn:.1f} m/km, "
-        f"while the with-project scenario maintains IRI at {iri_end_wp:.1f} m/km "
-        f"- a saving of {saving:.1f} m/km in roughness."
+        f"while the with-project IRI is {iri_end_wp:.1f} m/km, {gap}."
     )
 
     parts.append(
         f"The {constr}-year construction period brings the road to IRI "
-        f"{summary['post_construction_iri']:.1f} m/km, with periodic maintenance "
-        f"preserving ride quality over the {period}-year analysis period."
+        f"{summary['post_construction_iri']:.1f} m/km, with "
+        f"{'regravelling' if summary['new_road']['surface'] == 'gravel' else 'resurfacing'} "
+        f"every {summary['new_road']['periodic_frequency_years']} years after that."
     )
 
     return " ".join(parts)

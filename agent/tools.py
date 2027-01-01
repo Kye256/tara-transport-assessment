@@ -12,7 +12,7 @@ from skills.osm_facilities import find_facilities, get_facilities_summary, calcu
 from output.maps import create_road_map
 from engine.traffic import describe_congestion, forecast_traffic
 from engine.cba import run_cba
-from engine.inputs import ROUGH_IRI
+from engine.inputs import ROUGH_IRI, describe_new_road, new_road_arguments
 from engine.sensitivity import run_sensitivity_analysis
 from engine.equity import calculate_equity_score, get_equity_summary
 from output.report import generate_report_markdown, generate_report_pdf, get_report_summary
@@ -24,6 +24,7 @@ from config.parameters import (
     IRI_BENCHMARKS,
     DEFAULT_CONSTRUCTION_YEARS,
     EOCK,
+    FINISHED_SURFACES,
     MAINTENANCE_COSTS,
     RECENT_ECONOMIC_GROWTH,
     RECENT_ECONOMIC_GROWTH_SOURCE,
@@ -54,6 +55,30 @@ OLD_ROAD_UPKEEP = {
     "old_road_repair_every_years": {
         "type": "integer",
         "description": "Years between repairs, if it comes back; leave out if it happens once",
+    },
+}
+
+NEW_ROAD = {
+    "finished_surface": {
+        "type": "string",
+        "enum": list(FINISHED_SURFACES),
+        "description": "Surface of the road after the works. Ask the user; there is no standard answer",
+    },
+    "gravel_iri": {
+        "type": "number",
+        "description": "Gravel finish only: average roughness the road will be kept at, IRI in m/km. Ask the user",
+    },
+    "gravel_routine_per_km_year": {
+        "type": "number",
+        "description": "Gravel finish only: routine upkeep such as grading, USD per km a year. Ask the user",
+    },
+    "regravel_per_km": {
+        "type": "number",
+        "description": "Gravel finish only: cost of each regravelling, USD per km. Ask the user",
+    },
+    "regravel_every_years": {
+        "type": "integer",
+        "description": "Gravel finish only: years between regravellings. Ask the user",
     },
 }
 
@@ -159,6 +184,7 @@ TOOL_DEFINITIONS = [
             "type": "object",
             "properties": {
                 **OLD_ROAD_UPKEEP,
+                **NEW_ROAD,
                 "road_type": {
                     "type": "string",
                     "enum": list(ROAD_TYPE_LABELS),
@@ -196,7 +222,7 @@ TOOL_DEFINITIONS = [
                     "default": EOCK,
                 },
             },
-            "required": ["road_length_km", "construction_cost_total", "base_adt", "growth_rate"],
+            "required": ["road_length_km", "construction_cost_total", "base_adt", "growth_rate", "finished_surface"],
         },
     },
     {
@@ -210,6 +236,7 @@ TOOL_DEFINITIONS = [
             "type": "object",
             "properties": {
                 **OLD_ROAD_UPKEEP,
+                **NEW_ROAD,
                 "road_type": {
                     "type": "string",
                     "enum": list(ROAD_TYPE_LABELS),
@@ -255,7 +282,7 @@ TOOL_DEFINITIONS = [
                     ),
                 },
             },
-            "required": ["road_length_km", "construction_cost_total", "base_adt", "growth_rate"],
+            "required": ["road_length_km", "construction_cost_total", "base_adt", "growth_rate", "finished_surface"],
         },
     },
     {
@@ -413,6 +440,16 @@ def _old_road_upkeep(tool_input: dict) -> dict[str, float]:
     return given
 
 
+def _new_road(tool_input: dict) -> dict:
+    """The arguments of run_cba for the road after the works; what the request leaves out is refused."""
+    if tool_input.get("finished_surface") == "gravel" and tool_input.get("road_type") == "dual_carriageway":
+        raise ValueError("a gravel dual carriageway cannot be appraised")
+    return {"road_type": tool_input.get("road_type", "two_lane_paved")} | new_road_arguments(
+        tool_input.get("finished_surface"), gravel_iri=tool_input.get("gravel_iri"),
+        gravel_routine=tool_input.get("gravel_routine_per_km_year"), regravel_per_km=tool_input.get("regravel_per_km"),
+        regravel_every_years=tool_input.get("regravel_every_years"))
+
+
 def _assumed(tool_input: dict, *, discounted: bool = True) -> str:
     """One line naming each standard value used because the request did not give one, or nothing."""
     used = []
@@ -423,7 +460,8 @@ def _assumed(tool_input: dict, *, discounted: bool = True) -> str:
     if discounted and tool_input.get("old_road_repair_per_km") is None:
         used.append("no big repair of the old road if nothing is built")
     if tool_input.get("road_type") is None:
-        used.append(f"two lanes, which carry {ROAD_CAPACITY['two_lane_paved']:,} vehicles a day")
+        lanes = "two_lane_gravel" if tool_input.get("finished_surface") == "gravel" else "two_lane_paved"
+        used.append(f"two lanes, which carry {ROAD_CAPACITY[lanes]:,} vehicles a day")
     if tool_input.get("construction_years") is None:
         used.append(f"construction period {DEFAULT_CONSTRUCTION_YEARS} years")
     if tool_input.get("analysis_period") is None:
@@ -434,7 +472,7 @@ def _assumed(tool_input: dict, *, discounted: bool = True) -> str:
 def _fixed_here() -> str:
     """One line naming the standard values that the chat tools always use, because they take no input for them."""
     mix = ", ".join(f"{name.replace('_', ' ')} {share:.0%}" for name, share in DEFAULT_VEHICLE_SPLIT.items())
-    return (f"\n  Standard values always used in this chat: vehicle mix ({mix}) and the operating costs of a road "
+    return (f"\n  Standard values always used in this chat: vehicle mix ({mix}) and the operating costs of a road today "
             f"with an IRI of {ROUGH_IRI:g} m/km. A surveyed vehicle mix or road condition can be entered only in the app's form")
 
 
@@ -568,8 +606,8 @@ def _exec_run_cba(tool_input: dict) -> dict:
         construction_years=tool_input.get("construction_years", DEFAULT_CONSTRUCTION_YEARS),
         analysis_period=tool_input.get("analysis_period", ANALYSIS_PERIOD),
         discount_rate=tool_input.get("discount_rate", EOCK),
-        road_type=tool_input.get("road_type", "two_lane_paved"),
         maintenance_without=_old_road_upkeep(tool_input),
+        **_new_road(tool_input),
     )
 
     # Truncate for API
@@ -582,7 +620,8 @@ def _exec_run_cba(tool_input: dict) -> dict:
             f"  BCR: {result['bcr']:.2f}\n"
             f"  FYRR: {result['summary']['fyrr_pct']}%\n"
             f"  NPV/km: ${result['npv_per_km']:,.0f}\n"
-            f"  Recommendation: {result['summary']['recommendation']}"
+            f"  Recommendation: {result['summary']['recommendation']}\n"
+            f"  {describe_new_road(result['new_road'])}"
             f"{_assumed(tool_input)}{_fixed_here()}"
             f"{_congestion(result['traffic_forecast'])}"
         ),
@@ -599,8 +638,8 @@ def _exec_run_sensitivity(tool_input: dict) -> dict:
         "construction_years": tool_input.get("construction_years", DEFAULT_CONSTRUCTION_YEARS),
         "analysis_period": tool_input.get("analysis_period", ANALYSIS_PERIOD),
         "discount_rate": tool_input.get("discount_rate", EOCK),
-        "road_type": tool_input.get("road_type", "two_lane_paved"),
         "maintenance_without": _old_road_upkeep(tool_input),
+        **_new_road(tool_input),
     }
     variables = tool_input.get("variables_to_test")
 
@@ -614,7 +653,8 @@ def _exec_run_sensitivity(tool_input: dict) -> dict:
             f"  Most sensitive to: {result['summary']['most_sensitive_variable']}\n"
             f"  Viable under all scenarios: {result['summary']['viable_under_all_scenarios']}\n"
             f"  Risk: {result['summary']['risk_assessment']}\n"
-            f"  Switching values: {json.dumps(result['switching_values'], indent=2)}"
+            f"  Switching values: {json.dumps(result['switching_values'], indent=2)}\n"
+            f"  {describe_new_road(result['new_road'])}"
             f"{_assumed(tool_input)}{_fixed_here()}"
         ),
     }

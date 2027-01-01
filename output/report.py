@@ -21,7 +21,7 @@ from output.charts import (
 )
 
 from config.parameters import EOCK
-from engine.inputs import describe_old_road_upkeep
+from engine.inputs import describe_new_road, describe_old_road_upkeep
 from engine.traffic import describe_congestion
 
 
@@ -436,6 +436,8 @@ def _section_economic_analysis(cba_results) -> str:
     lines.append(f"**PV of Benefits:** ${cba_results.get('pv_benefits', 0):,.0f}")
     lines.append(f"**PV of Costs:** ${cba_results.get('pv_costs', 0):,.0f}")
     lines.append(f"**Economic Construction Cost:** ${cba_results.get('economic_construction_cost', 0):,.0f}")
+    if cba_results.get("new_road"):
+        lines.extend(["", describe_new_road(cba_results["new_road"])])
     if cba_results.get("old_road_upkeep"):
         lines.extend(["", describe_old_road_upkeep(cba_results["old_road_upkeep"])])
 
@@ -833,6 +835,8 @@ def _pdf_economic_analysis(pdf, cba_results):
     _pdf_table_row(pdf, ["FYRR", f"{s.get('fyrr_pct', 'N/A')}%", f"> {_rate(cba_results)}"], widths)
     pdf.cell(0, 5, "", ln=True)
     _pdf_paragraph(pdf, f"PV Benefits: ${cba_results.get('pv_benefits', 0):,.0f} | PV Costs: ${cba_results.get('pv_costs', 0):,.0f}")
+    if cba_results.get("new_road"):
+        _pdf_paragraph(pdf, describe_new_road(cba_results["new_road"]))
     if cba_results.get("old_road_upkeep"):
         _pdf_paragraph(pdf, describe_old_road_upkeep(cba_results["old_road_upkeep"]))
 
@@ -880,7 +884,7 @@ def _pdf_deterioration(pdf, cba_results, condition_data=None):
     try:
         import tempfile
         import os
-        from engine.deterioration import create_deterioration_chart, SURFACE_MAP
+        from engine.deterioration import create_deterioration_chart
 
         # Reconstruct IRI and surface from summary
         iri_current = det_summary["iri_current"]
@@ -894,7 +898,9 @@ def _pdf_deterioration(pdf, cba_results, condition_data=None):
             adt=adt,
             analysis_period=det_summary["analysis_period"],
             construction_years=det_summary["construction_years"],
+            base_year=cba_results["traffic_forecast"]["yearly"][0]["calendar_year"],
             road_name=det_summary.get("road_name", "Road"),
+            new_road=det_summary["new_road"],
         )
 
         pdf.add_page()
@@ -912,6 +918,7 @@ def _pdf_deterioration(pdf, cba_results, condition_data=None):
             _pdf_table_row(pdf, ["Years to Poor (IRI 10)", f"{det_summary['years_until_poor']} years"], widths)
         _pdf_table_row(pdf, ["Deterioration Rate (k)", f"{det_summary['deterioration_rate_k']:.4f}"], widths)
         _pdf_table_row(pdf, ["Post-Construction IRI", f"{det_summary['post_construction_iri']:.1f} m/km"], widths)
+        _pdf_table_row(pdf, ["Average IRI once open", f"{det_summary['iri_with_project_mean']:.1f} m/km"], widths)
         pdf.cell(0, 5, "", ln=True)
 
         # Chart image

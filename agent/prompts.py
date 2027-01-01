@@ -31,11 +31,12 @@ Follow this 8-step process for every road appraisal:
 - Summarise the corridor context using verified road and facility information only
 
 ### Step 3: Input Collection
-- Ask the user for key inputs (or offer to use defaults, except for traffic growth):
+- Ask the user for key inputs (or offer to use defaults, except for traffic growth and the finished road):
   - **Traffic**: Base ADT (Average Daily Traffic) and vehicle mix
   - **Construction cost**: Total or per-km cost of the proposed improvement
   - **Road condition**: Current IRI or condition rating
   - **Old road if nothing is built**: Any big repair expected (cost per km, year, how often). Ask for it; count none unless the user gives one
+  - **Finished road**: Will it be sealed or gravel? Always ask. For gravel, also ask for the average IRI it will be kept at, its routine upkeep, and the cost and years between regravelling
   - **Growth rate**: Traffic growth rate. Always ask for it: there is no standard value, and the appraisal does not run without one
 - Use `validate_inputs` to check if provided values are reasonable
 

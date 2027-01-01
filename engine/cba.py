@@ -18,13 +18,15 @@ from config.parameters import (
     VOT_RATES,
     ACCIDENT_RATES,
     MAINTENANCE_COSTS,
+    FINISHED_SURFACES,
+    PRICE_ELASTICITY_DEMAND,
     ECONOMIC_CONVERSION,
     DEFAULT_CONSTRUCTION_YEARS,
     DEFAULT_CONSTRUCTION_PHASING,
     SCF,
 )
 from engine.checks import require_number, require_rates, require_split, require_upkeep, require_years
-from engine.traffic import forecast_traffic
+from engine.traffic import calculate_generalised_cost_change, forecast_traffic
 
 
 def run_cba(
@@ -48,6 +50,8 @@ def run_cba(
     accident_with: Optional[dict[str, float]] = None,
     maintenance_without: Optional[dict] = None,
     maintenance_with: Optional[dict] = None,
+    new_road_surface: str = "sealed",
+    new_road_iri: Optional[float] = None,
     include_generated_traffic: bool = True,
     residual_value_factor: float = RESIDUAL_VALUE_FACTOR,
     road_type: str = "two_lane_paved",
@@ -77,6 +81,10 @@ def run_cba(
             and, where a big repair is expected, repair_per_km, repair_year (calendar year) and
             repair_every_years if it comes back. If None, routine upkeep only.
         maintenance_with: Upkeep of the new road: routine_annual, periodic, periodic_frequency_years
+        new_road_surface: "sealed" or "gravel". The standard rates and upkeep are a sealed road's, so a gravel
+            road needs voc_with, vot_with, accident_with, maintenance_with and new_road_iri
+            (engine.inputs.new_road_arguments gives them)
+        new_road_iri: Average roughness of a gravel road over its life, m/km
         include_generated_traffic: Whether to include generated traffic benefits
         residual_value_factor: Fraction of construction cost as residual value
         road_type: The finished road, as a key of ROAD_CAPACITY; benefits stop at its capacity (used if
@@ -100,6 +108,26 @@ def run_cba(
         construction_phasing = construction_phasing_for(construction_years)
     _check_phasing(construction_phasing, construction_years)
 
+    if new_road_surface not in FINISHED_SURFACES:
+        raise ValueError(f"new_road_surface must be one of {', '.join(FINISHED_SURFACES)}, got {new_road_surface!r}")
+    savings = {  # USD saved per vehicle-km, by vehicle class
+        "voc_savings": _saving("voc", VOC_RATES, voc_without, voc_with),
+        "vot_savings": _saving("vot", VOT_RATES, vot_without, vot_with),
+        "accident_savings": _saving("accident", ACCIDENT_RATES, accident_without, accident_with),
+    }
+    gravel_traffic = {}
+    if new_road_surface == "gravel":
+        for name, value in {"voc_with": voc_with, "vot_with": vot_with, "accident_with": accident_with,
+                            "maintenance_with": maintenance_with}.items():
+            if not value:
+                raise ValueError(f"{name} is needed for a gravel road: the standard values are a sealed road's")
+        require_number("new_road_iri", new_road_iri, above=0)
+        cost_change = calculate_generalised_cost_change(
+            voc_without or VOC_RATES["without_project"], voc_with, vot_without or VOT_RATES["without_project"], vot_with)
+        gravel_traffic = {"generated_traffic_pct": max(0.0, PRICE_ELASTICITY_DEMAND * cost_change)}
+        if "gravel" not in road_type:
+            raise ValueError(f"road_type must be a gravel road's, got {road_type!r}")
+
     # Generate traffic forecast if not provided
     if traffic_forecast is None:
         if base_adt is None:
@@ -113,14 +141,10 @@ def run_cba(
             vehicle_split=vehicle_split,
             base_year=base_year,
             road_type=road_type,
+            **gravel_traffic,
         )
     _check_forecast(traffic_forecast)
 
-    savings = {  # USD saved per vehicle-km, by vehicle class
-        "voc_savings": _saving("voc", VOC_RATES, voc_without, voc_with),
-        "vot_savings": _saving("vot", VOT_RATES, vot_without, vot_with),
-        "accident_savings": _saving("accident", ACCIDENT_RATES, accident_without, accident_with),
-    }
     maint_wo = maintenance_without or MAINTENANCE_COSTS["without_project"]
     maint_w = maintenance_with or MAINTENANCE_COSTS["with_project"]
     for name in ("routine_annual", "periodic"):
@@ -212,6 +236,8 @@ def run_cba(
         "npv_per_km": round(npv_per_km, 0),
         "discount_rate": discount_rate,
         "old_road_upkeep": dict(maint_wo),
+        "new_road": {"surface": new_road_surface, "iri": new_road_iri,
+                     **{name: maint_w[name] for name in ("routine_annual", "periodic", "periodic_frequency_years")}},
         "economic_construction_cost": round(econ_construction_cost, 0),
         "pv_benefits": round(pv_benefits, 0),
         "pv_costs": round(pv_costs, 0),
