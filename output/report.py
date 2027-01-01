@@ -164,7 +164,7 @@ def generate_report_pdf(
     pdf.cell(0, 8, date_str, ln=True, align="C")
     pdf.cell(0, 15, "", ln=True)
     pdf.set_font("Helvetica", "I", 9)
-    pdf.cell(0, 6, "Powered by Claude Opus 4.6", ln=True, align="C")
+    pdf.cell(0, 6, "Powered by Claude", ln=True, align="C")
 
     # Executive Summary
     pdf.add_page()

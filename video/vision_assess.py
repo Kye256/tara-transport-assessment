@@ -1,6 +1,6 @@
 """Claude Vision road condition assessment."""
 
-from config.parameters import LEGACY_VISION_MODEL
+from config.parameters import LEGACY_VISION_MODEL, VISION_MAX_TOKENS
 import base64
 import json
 import random
@@ -50,7 +50,7 @@ def assess_frame(image_base64: str, anthropic_client, model: str = LEGACY_VISION
         try:
             response = anthropic_client.messages.create(
                 model=model,
-                max_tokens=600,
+                max_tokens=VISION_MAX_TOKENS,
                 messages=[{
                     "role": "user",
                     "content": [
@@ -66,7 +66,10 @@ def assess_frame(image_base64: str, anthropic_client, model: str = LEGACY_VISION
                     ],
                 }],
             )
-            text = response.content[0].text.strip()
+            if response.stop_reason != "end_turn":
+                raise ValueError(f"no full answer (stop_reason={response.stop_reason})")
+            # Current models can put a thinking block before the answer
+            text = "".join(b.text for b in response.content if b.type == "text").strip()
             # Strip markdown code blocks if present
             text = re.sub(r'^```(?:json)?\s*', '', text)
             text = re.sub(r'\s*```$', '', text)

@@ -1,6 +1,6 @@
 """
 TARA Agent Tool Definitions & Dispatcher
-Defines the 11 tools available to the Opus 4.6 agent and routes execution.
+Defines the 11 tools available to the Claude agent and routes execution.
 """
 
 import json

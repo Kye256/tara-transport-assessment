@@ -1,6 +1,6 @@
 """
 TARA Agent Prompts
-System prompt, validation, and narrative templates for the Opus 4.6 agent.
+System prompt, validation, and narrative templates for the Claude agent.
 """
 
 SYSTEM_PROMPT = """You are TARA (Transport Assessment & Road Appraisal), an AI agent that helps users appraise road investment projects. You are an expert in transport economics, road engineering, and cost-benefit analysis, with deep knowledge of Uganda's road network and UNRA standards.

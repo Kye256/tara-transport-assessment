@@ -1,6 +1,6 @@
 """
 TARA Agent Orchestrator
-Manages the Opus 4.6 agent loop: API calls, tool execution, and state management.
+Manages the Claude agent loop: API calls, tool execution, and state management.
 Uses the synchronous Anthropic client for Streamlit compatibility.
 """
 
@@ -11,10 +11,10 @@ import anthropic
 
 from agent.prompts import SYSTEM_PROMPT
 from agent.tools import TOOL_DEFINITIONS, execute_tool
+from config.parameters import AGENT_MAX_TOKENS, AGENT_MODEL
 
 
 MAX_ITERATIONS = 10
-MODEL = "claude-opus-4-6"
 
 TOOL_LABELS = {
     "search_road": "Searching for road on OpenStreetMap",
@@ -76,7 +76,7 @@ def create_agent() -> dict:
         "messages": [],
         "tools": TOOL_DEFINITIONS,
         "system_prompt": SYSTEM_PROMPT,
-        "model": MODEL,
+        "model": AGENT_MODEL,
         "road_data": None,
         "facilities_data": None,
         "cba_results": None,
@@ -134,7 +134,7 @@ def process_message_sync(
         try:
             response = client.messages.create(
                 model=agent_state["model"],
-                max_tokens=4096,
+                max_tokens=AGENT_MAX_TOKENS,
                 system=agent_state["system_prompt"],
                 tools=agent_state["tools"],
                 messages=agent_state["messages"],
@@ -146,6 +146,10 @@ def process_message_sync(
                 "content": error_msg,
             })
             return error_msg, agent_state, maps_collected
+
+        if response.stop_reason == "refusal":
+            # The declined turn is left out of the history
+            return "Claude declined to answer this request. Please rephrase it.", agent_state, maps_collected
 
         # Process the response
         assistant_content = response.content
@@ -167,7 +171,8 @@ def process_message_sync(
             for block in assistant_content:
                 if block.type == "tool_use":
                     tool_name = block.name
-                    tool_input = block.input
+                    # A copy: the model's own turn must go back unchanged, or the API refuses the next call
+                    tool_input = dict(block.input)
 
                     # Inject agent state for tools that need it
                     if tool_name == "generate_report":
@@ -225,7 +230,8 @@ def process_message_sync(
             _emit(on_progress, "continuing", {"iteration": iteration})
         else:
             # Unknown stop reason — extract text and return
-            response_text = _extract_text(assistant_content)
+            response_text = _extract_text(assistant_content) or (
+                f"Claude stopped before giving an answer (stop reason: {response.stop_reason}).")
             break
     else:
         # Max iterations reached

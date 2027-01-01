@@ -7,7 +7,7 @@ TARA is an AI agent for road project appraisal, built for the Anthropic Claude C
 
 ## Architecture
 - **Frontend:** Dash (Plotly) with 7-step wizard + persistent map
-- **Agent:** Claude Opus 4.6 via Anthropic API with tool_use
+- **Agent:** Claude (`AGENT_MODEL`) via Anthropic API with tool_use
 - **Analysis Engine:** Python (NumPy/Pandas) — CBA, sensitivity, equity
 - **Vision:** Claude Vision API for dashcam road condition analysis
 - **Maps:** dash-leaflet (Leaflet.js via Dash)
@@ -18,7 +18,7 @@ TARA is an AI agent for road project appraisal, built for the Anthropic Claude C
 - `skills/road_database.py` — Local road database (pre-processed Uganda GeoJSON)
 - `skills/` — Data gathering modules (OSM facilities, WorldPop, etc.)
 - `engine/` — Analysis modules (CBA, traffic, sensitivity)
-- `agent/` — Opus 4.6 orchestrator with tool definitions
+- `agent/` — Claude orchestrator with tool definitions
 - `output/` — Maps (dash-leaflet), charts (Plotly), report generation
 - `config/parameters.py` — Uganda-calibrated default parameters
 - `data/uganda_main_roads.geojson` — Processed road network (738 named roads)
@@ -35,7 +35,7 @@ Kasangati-Matugga road, Wakiso District, Uganda (part of Kira-Kasangati-Matugga 
 - [x] Map display (dash-leaflet)
 - [x] Dash wizard interface (7-step)
 - [x] Uganda default parameters
-- [x] Agent orchestrator (Opus 4.6 tool_use)
+- [x] Agent orchestrator (Claude tool_use)
 - [x] CBA calculation engine (per-vehicle-class VOC/VoT)
 - [x] Traffic forecasting (per-class breakdown)
 - [x] Sensitivity analysis
@@ -70,7 +70,7 @@ Kasangati-Matugga road, Wakiso District, Uganda (part of Kira-Kasangati-Matugga 
 - Prepared outputs (stage 15): `venv/bin/python -m condition store push-outputs|pull-outputs survey.yaml --survey-id ID --name NAME [--execute]` keeps the eight named outputs (`sync.json`, `centreline.json`, `sections.geojson`, `reference.json`, `pass_agreement.csv`, `frames.csv`, `section_frames.csv`, `coverage.json`) and the frames `frames.csv` lists in a separate outputs bucket (`TARA_OUTPUTS_BUCKET`, `TARA_OUTPUTS_ACCESS_KEY_ID`, `TARA_OUTPUTS_SECRET_ACCESS_KEY`; endpoint `TARA_STORE_ENDPOINT`). Not `ratings/` or `sheets/`. A name is never overwritten; a pull is refused when the survey settings differ.
 - Run: `venv/bin/python -m condition all survey.yaml`. Tests: `venv/bin/python -m pytest condition/tests`.
 - No silent fallbacks: a missing input or a failed call raises or is reported in the output (`Narrative unavailable: ...`, intervention code `NONE`). Never substitute a default condition, surface, IRI or narrative.
-- Model IDs live in `config/parameters.py` (`LEGACY_VISION_MODEL`, `NARRATIVE_MODEL`).
+- Model IDs live in `config/parameters.py` (`LEGACY_VISION_MODEL`, `AGENT_MODEL`, `NARRATIVE_MODEL`).
 
 ## Standing rules
 These hold for all work in this repository. `tools/rule_checks.py` checks rules 1 to 3 and 9 by script.

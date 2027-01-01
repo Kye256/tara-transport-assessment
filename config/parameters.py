@@ -183,7 +183,14 @@ VEHICLE_SPEED_PAVED_KMH = 70
 # Claude models
 # The per-frame assessor in video/vision_assess.py is the hackathon pipeline and is
 # replaced by the condition/ package. Narratives use the current Sonnet.
-LEGACY_VISION_MODEL = "claude-opus-4-6"
+# The video assessor and the chat agent use Anthropic's most capable generally available model:
+# https://platform.claude.com/docs/en/about-claude/models/overview
+# Retirement dates: https://platform.claude.com/docs/en/about-claude/model-deprecations
+LEGACY_VISION_MODEL = "claude-fable-5-2"
+AGENT_MODEL = "claude-fable-5-2"
+# Output limits include the model's thinking, which cannot be switched off.
+VISION_MAX_TOKENS = 16_000
+AGENT_MAX_TOKENS = 16_000
 NARRATIVE_MODEL = "claude-sonnet-5-5"
 NARRATIVE_UNAVAILABLE = "Narrative unavailable"
 
