@@ -35,6 +35,7 @@ Follow this 8-step process for every road appraisal:
   - **Traffic**: Base ADT (Average Daily Traffic) and vehicle mix
   - **Construction cost**: Total or per-km cost of the proposed improvement
   - **Road condition**: Current IRI or condition rating
+  - **Old road if nothing is built**: Any big repair expected (cost per km, year, how often). Ask for it; count none unless the user gives one
   - **Growth rate**: Traffic growth rate (or use GDP-linked default of 3.5%)
 - Use `validate_inputs` to check if provided values are reasonable
 

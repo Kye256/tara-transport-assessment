@@ -21,7 +21,7 @@ def app():
 def appraise(app):
     def run(condition):
         outputs = app.run_cba_callback(1, ROAD, None, condition, 3000, 3.5, [45, 25, 20, 10],
-                                       8_000_000, 3, 12, 20, 2026, None)
+                                       8_000_000, 3, 12, 20, 2026, 2560, None, None, None, None)
         return outputs[1]
     return run
 
@@ -66,6 +66,14 @@ def test_surface_and_condition_start_empty_and_next_waits(app):
     assert app.gate_next_button(2, ROAD, None, None, None, None) is True
 
 
+def test_only_one_rule_decides_whether_next_is_on(app):
+    rules = [k for k in app.app.callback_map | dash._callback.GLOBAL_CALLBACK_MAP if "next-btn.disabled" in k]
+    assert len(rules) == 1
+    assert app.gate_next_button(5, ROAD, {"source": "manual"}, 3000, 5_000_000, None) is True
+    assert app.gate_next_button(6, ROAD, None, None, None, None) is False
+    assert app.gate_next_button(7, ROAD, None, None, None, {"npv": 1}) is True
+
+
 def test_every_box_on_the_traffic_step_is_read_by_the_app(app):
     read = str(app.app.callback_map) + str(dash._callback.GLOBAL_CALLBACK_MAP)
     boxes = [c.id for c in app.build_step3()._traverse() if type(c).__name__ == "Input"]
@@ -81,7 +89,7 @@ def test_vehicles_per_class_are_worked_out_from_the_shares(app):
 
 
 def test_changing_an_input_clears_the_old_results(app):
-    cleared = app.clear_old_results(*[None] * 12)
+    cleared = app.clear_old_results(*[None] * 16)
     assert all(value is None for value in cleared[:5])
     assert "Run" in str(cleared[5])
     entry = next(v for k, v in (app.app.callback_map | dash._callback.GLOBAL_CALLBACK_MAP).items()
@@ -89,7 +97,8 @@ def test_changing_an_input_clears_the_old_results(app):
     watched = str(entry["inputs"])
     for name in ("road-data-store", "facilities-data-store", "condition-store", "video-condition-store", "total-adt-input",
                  "growth-rate-input", "traffic-pct", "total-cost-input", "construction-years-input",
-                 "discount-rate-input", "analysis-period-input", "base-year-input"):
+                 "discount-rate-input", "analysis-period-input", "base-year-input", "old-road-routine-input",
+                 "old-road-repair-input", "old-road-repair-year-input", "old-road-repair-every-input"):
         assert name in watched
 
 

@@ -20,6 +20,7 @@ from output.charts import (
 )
 
 from config.parameters import EOCK
+from engine.inputs import describe_old_road_upkeep
 
 
 def generate_report_markdown(
@@ -429,6 +430,8 @@ def _section_economic_analysis(cba_results) -> str:
     lines.append(f"**PV of Benefits:** ${cba_results.get('pv_benefits', 0):,.0f}")
     lines.append(f"**PV of Costs:** ${cba_results.get('pv_costs', 0):,.0f}")
     lines.append(f"**Economic Construction Cost:** ${cba_results.get('economic_construction_cost', 0):,.0f}")
+    if cba_results.get("old_road_upkeep"):
+        lines.extend(["", describe_old_road_upkeep(cba_results["old_road_upkeep"])])
 
     return "\n".join(lines)
 
@@ -822,6 +825,8 @@ def _pdf_economic_analysis(pdf, cba_results):
     _pdf_table_row(pdf, ["FYRR", f"{s.get('fyrr_pct', 'N/A')}%", f"> {_rate(cba_results)}"], widths)
     pdf.cell(0, 5, "", ln=True)
     _pdf_paragraph(pdf, f"PV Benefits: ${cba_results.get('pv_benefits', 0):,.0f} | PV Costs: ${cba_results.get('pv_costs', 0):,.0f}")
+    if cba_results.get("old_road_upkeep"):
+        _pdf_paragraph(pdf, describe_old_road_upkeep(cba_results["old_road_upkeep"]))
 
 
 def _pdf_embed_charts(pdf, cba_results, sensitivity_results):

@@ -117,9 +117,20 @@ def page(chrome, address):
 
 
 
+def _move(page: Page, button: str, by: int) -> None:
+    """Press Next or Back and wait for the other screen, as a second press before it shows is not counted."""
+    shown = page.locator("[id^=step-panel-]:visible").first.get_attribute("id")
+    expect(page.locator(button)).to_be_enabled()
+    page.click(button)
+    expect(page.locator(f"#step-panel-{int(shown[-1]) + by}")).to_be_visible()
+
+
 def go_next(page: Page) -> None:
-    expect(page.locator("#next-btn")).to_be_enabled()
-    page.click("#next-btn")
+    _move(page, "#next-btn", 1)
+
+
+def go_back(page: Page) -> None:
+    _move(page, "#back-btn", -1)
 
 
 def choose_road(page: Page, name: str) -> None:
@@ -128,6 +139,7 @@ def choose_road(page: Page, name: str) -> None:
     page.get_by_text(re.compile(f"^{name}")).first.click()
     expect(page.locator("#road-search-result")).to_contain_text("10.0 km")
     page.click("#begin-analysis-btn")
+    expect(page.locator("#step-panel-2")).to_be_visible()
 
 
 def enter_condition(page: Page, surface: str | None, rating: str) -> None:
@@ -240,13 +252,35 @@ def test_an_empty_field_is_asked_for(page):
     assert "NPV" not in message.inner_text()
 
 
+def test_a_big_repair_of_the_old_road_is_asked_for_and_reported(page):
+    choose_road(page, "Unsealed test road")
+    enter_condition(page, "gravel", "poor")
+    go_next(page)
+    go_next(page)
+    assert page.input_value("#old-road-repair-input") == ""
+    go_next(page)
+    before = results(page)
+    expect(page.locator("#cba-results-area")).to_contain_text("no big repair")
+    go_back(page)
+    page.fill("#old-road-repair-input", "50000")
+    go_next(page)
+    page.click("#run-cba-btn")
+    expect(page.locator("#cba-results-area")).to_contain_text("year of the big repair")
+    go_back(page)
+    page.fill("#old-road-repair-year-input", "2031")
+    go_next(page)
+    after = results(page)
+    assert after["npv"] > before["npv"]
+    assert "$50,000 per km in 2031" in " ".join(check_report_agrees(page, after).split())
+
+
 def test_changing_an_input_removes_the_old_result(page):
     choose_road(page, "Unsealed test road")
     enter_condition(page, "gravel", "poor")
     for _ in range(3):
         go_next(page)
     before = results(page)
-    page.click("#back-btn")
+    go_back(page)
     page.fill("#total-cost-input", "9000000")
     go_next(page)
     expect(page.locator("#cba-results-area")).to_contain_text("Run the economic analysis")

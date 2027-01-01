@@ -21,12 +21,36 @@ from config.parameters import (
     IRI_BENCHMARKS,
     DEFAULT_CONSTRUCTION_YEARS,
     EOCK,
+    MAINTENANCE_COSTS,
     GDP_GROWTH_RATE,
     TRAFFIC_GDP_ELASTICITY,
 )
 
 
 # --- Tool Definitions (Anthropic tool_use format) ---
+
+# What would be spent on the old road if nothing is built, for run_cba and run_sensitivity
+OLD_ROAD_UPKEEP = {
+    "old_road_routine_per_km_year": {
+        "type": "number",
+        "description": "Routine upkeep of the old road if nothing is built, USD per km a year (default: 2560)",
+    },
+    "old_road_repair_per_km": {
+        "type": "number",
+        "description": (
+            "Big repair of the old road expected if nothing is built, such as regravelling or an overlay, USD per km. "
+            "Ask the user; 0 if they expect none. Never make one up: it makes the project look better."
+        ),
+    },
+    "old_road_repair_year": {
+        "type": "integer",
+        "description": "Calendar year of that repair; needed with its cost",
+    },
+    "old_road_repair_every_years": {
+        "type": "integer",
+        "description": "Years between repairs, if it comes back; leave out if it happens once",
+    },
+}
 
 TOOL_DEFINITIONS = [
     {
@@ -124,6 +148,7 @@ TOOL_DEFINITIONS = [
         "input_schema": {
             "type": "object",
             "properties": {
+                **OLD_ROAD_UPKEEP,
                 "road_length_km": {
                     "type": "number",
                     "description": "Road length in km",
@@ -164,6 +189,7 @@ TOOL_DEFINITIONS = [
         "input_schema": {
             "type": "object",
             "properties": {
+                **OLD_ROAD_UPKEEP,
                 "road_length_km": {
                     "type": "number",
                     "description": "Road length in km",
@@ -345,6 +371,18 @@ def execute_tool(tool_name: str, tool_input: dict) -> dict[str, Any]:
 
 # --- Individual Tool Implementations ---
 
+def _old_road_upkeep(tool_input: dict) -> dict[str, float]:
+    """The old road's upkeep from a request; a repair's year or cost without the other is refused by run_cba."""
+    routine = tool_input.get("old_road_routine_per_km_year")
+    given = {"routine_annual": MAINTENANCE_COSTS["without_project"]["routine_annual"] if routine is None else routine}
+    if tool_input.get("old_road_repair_per_km") == 0:
+        return given
+    for key in ("repair_per_km", "repair_year", "repair_every_years"):
+        if tool_input.get(f"old_road_{key}") is not None:
+            given[key] = tool_input[f"old_road_{key}"]
+    return given
+
+
 def _assumed(tool_input: dict, growth_rate: float, *, discounted: bool = True) -> str:
     """One line naming each standard value used because the request did not give one, or nothing."""
     used = []
@@ -352,6 +390,10 @@ def _assumed(tool_input: dict, growth_rate: float, *, discounted: bool = True) -
         used.append(f"traffic growth {growth_rate:.1%} a year, from GDP")
     if discounted and tool_input.get("discount_rate") is None:
         used.append(f"discount rate {EOCK:.1%}")
+    if discounted and tool_input.get("old_road_routine_per_km_year") is None:
+        used.append(f"routine upkeep of the old road ${MAINTENANCE_COSTS['without_project']['routine_annual']:,} per km a year")
+    if discounted and tool_input.get("old_road_repair_per_km") is None:
+        used.append("no big repair of the old road if nothing is built")
     if tool_input.get("construction_years") is None:
         used.append(f"construction period {DEFAULT_CONSTRUCTION_YEARS} years")
     return f"\n  Not given, so assumed: {'; '.join(used)}" if used else ""
@@ -479,6 +521,7 @@ def _exec_run_cba(tool_input: dict) -> dict:
         growth_rate=tool_input.get("growth_rate"),
         construction_years=tool_input.get("construction_years", DEFAULT_CONSTRUCTION_YEARS),
         discount_rate=tool_input.get("discount_rate", EOCK),
+        maintenance_without=_old_road_upkeep(tool_input),
     )
 
     # Truncate for API
@@ -506,6 +549,7 @@ def _exec_run_sensitivity(tool_input: dict) -> dict:
         "growth_rate": tool_input.get("growth_rate"),
         "construction_years": tool_input.get("construction_years", DEFAULT_CONSTRUCTION_YEARS),
         "discount_rate": tool_input.get("discount_rate", EOCK),
+        "maintenance_without": _old_road_upkeep(tool_input),
     }
     variables = tool_input.get("variables_to_test")
 
@@ -730,6 +774,7 @@ def _truncate_cba(data: dict) -> dict:
         "fyrr": data["fyrr"],
         "npv_per_km": data["npv_per_km"],
         "discount_rate": data["discount_rate"],
+        "old_road_upkeep": data["old_road_upkeep"],
         "economic_construction_cost": data["economic_construction_cost"],
         "pv_benefits": data["pv_benefits"],
         "pv_costs": data["pv_costs"],

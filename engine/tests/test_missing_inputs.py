@@ -20,6 +20,7 @@ FORM = {
     "road_data": {"total_length_km": 12.5}, "video_data": None, "adt": 3000, "growth_rate_pct": 3.5,
     "traffic_pct_values": [45, 25, 20, 10], "total_cost": 8_000_000, "construction_years": 3,
     "discount_rate_pct": 12, "analysis_period": 20, "base_year": 2026,
+    "old_road_routine": 2560, "repair_per_km": None, "repair_year": None, "repair_every_years": None,
 }
 
 

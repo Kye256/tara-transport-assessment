@@ -26,6 +26,27 @@ def require_years(name: str, value: object) -> None:
         raise ValueError(f"{name} must be a whole number of years, got {value!r}")
 
 
+def require_upkeep(name: str, upkeep: Mapping[str, float], first_year: int, last_year: int) -> None:
+    """
+    Raise ValueError unless the old road's upkeep is complete.
+
+    routine_annual (USD per km a year) is needed. A big repair is optional: repair_per_km (USD) with
+    repair_year (a calendar year of the appraisal) and, if it comes back, repair_every_years.
+    """
+    unknown = sorted(set(upkeep) - {"routine_annual", "repair_per_km", "repair_year", "repair_every_years"})
+    if unknown:
+        raise ValueError(f"{name} has unknown values: {', '.join(unknown)}")
+    require_number(f"{name}[routine_annual]", upkeep.get("routine_annual"), at_least=0)
+    if set(upkeep) == {"routine_annual"}:
+        return
+    require_number(f"{name}[repair_per_km]", upkeep.get("repair_per_km"), at_least=0)
+    require_years(f"{name}[repair_year]", upkeep.get("repair_year"))
+    if not first_year <= upkeep["repair_year"] <= last_year:
+        raise ValueError(f"{name}[repair_year] must be in the appraisal, {first_year} to {last_year}, got {upkeep['repair_year']}")
+    if "repair_every_years" in upkeep:
+        require_years(f"{name}[repair_every_years]", upkeep["repair_every_years"])
+
+
 def require_split(split: Mapping[str, float]) -> None:
     """Raise ValueError unless the vehicle shares are of known classes, 0 or more, and add up to 1."""
     unknown = sorted(set(split) - set(VEHICLE_CLASSES))
