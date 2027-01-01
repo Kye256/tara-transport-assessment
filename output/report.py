@@ -35,7 +35,7 @@ def generate_report_markdown(
         cba_results: Output from run_cba()
         sensitivity_results: Output from run_sensitivity_analysis()
         equity_results: Output from calculate_equity_score()
-        condition_data: Output from analyze_dashcam_media()
+        condition_data: Road condition entered by hand or from the video pipeline
 
     Returns:
         Markdown report string
@@ -164,7 +164,7 @@ def generate_report_pdf(
     pdf.cell(0, 8, date_str, ln=True, align="C")
     pdf.cell(0, 15, "", ln=True)
     pdf.set_font("Helvetica", "I", 9)
-    pdf.cell(0, 6, "Powered by Claude Opus 4.6", ln=True, align="C")
+    pdf.cell(0, 6, "Powered by Claude", ln=True, align="C")
 
     # Executive Summary
     pdf.add_page()

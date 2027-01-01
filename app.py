@@ -7,9 +7,7 @@ Main Dash Application — 7-step wizard with persistent map.
 
 import json
 import os
-import base64
 import copy
-import tempfile
 from datetime import datetime
 from typing import Optional
 
@@ -340,9 +338,6 @@ def build_step2():
             id="manual-condition-collapse",
             is_open=False,
         ),
-        # Hidden dashcam components (preserve IDs to avoid callback errors)
-        dcc.Upload(id="dashcam-upload", style={"display": "none"}),
-        html.Div(id="dashcam-result", style={"display": "none"}),
     ]), className="mb-3")
 
 
@@ -946,53 +941,6 @@ def _iri_to_score(iri: float) -> int:
         return 35
     else:
         return 15
-
-
-# --- Step 2: Dashcam Upload ---
-
-@callback(
-    Output("dashcam-result", "children"),
-    Output("condition-store", "data", allow_duplicate=True),
-    Input("dashcam-upload", "contents"),
-    State("dashcam-upload", "filename"),
-    State("road-data-store", "data"),
-    prevent_initial_call=True,
-)
-def handle_dashcam_upload(contents, filename, road_data):
-    if not contents:
-        return no_update, no_update
-
-    content_type, content_string = contents.split(",", 1)
-    decoded = base64.b64decode(content_string)
-
-    ext = filename.split(".")[-1].lower() if filename else "jpg"
-    media_type = "image" if ext in ("jpg", "jpeg", "png") else "video"
-
-    with tempfile.NamedTemporaryFile(delete=False, suffix=f".{ext}") as tmp:
-        tmp.write(decoded)
-        tmp_path = tmp.name
-
-    try:
-        from skills.dashcam import analyze_dashcam_media
-        result = analyze_dashcam_media(tmp_path, media_type=media_type, road_data=road_data)
-        if result.get("found"):
-            ui = dbc.Alert([
-                html.Strong(f"Condition Score: {result.get('overall_condition', '?')}/100"),
-                html.Br(),
-                html.Small(
-                    f"Surface: {result.get('surface_type', '?').title()} | "
-                    f"Drainage: {result.get('drainage_condition', '?').title()}"
-                ),
-            ], color="info")
-            return ui, result
-        return dbc.Alert(f"Could not analyse the file. {result['error']}", color="warning"), no_update
-    except Exception as e:
-        return dbc.Alert(f"Error: {str(e)}", color="danger"), None
-    finally:
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
 
 
 # --- Step 2: Preset dropdown → path inputs ---

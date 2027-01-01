@@ -183,15 +183,16 @@ VEHICLE_SPEED_PAVED_KMH = 70
 # Claude models
 # The per-frame assessor in video/vision_assess.py is the hackathon pipeline and is
 # replaced by the condition/ package. Narratives use the current Sonnet.
-LEGACY_VISION_MODEL = "claude-opus-4-6"
+# The video assessor and the chat agent use Anthropic's most capable generally available model:
+# https://platform.claude.com/docs/en/about-claude/models/overview
+# Retirement dates: https://platform.claude.com/docs/en/about-claude/model-deprecations
+LEGACY_VISION_MODEL = "claude-fable-5-2"
+AGENT_MODEL = "claude-fable-5-2"
+# Output limits include the model's thinking, which cannot be switched off.
+VISION_MAX_TOKENS = 16_000
+AGENT_MAX_TOKENS = 16_000
 NARRATIVE_MODEL = "claude-sonnet-5-5"
 NARRATIVE_UNAVAILABLE = "Narrative unavailable"
-# Single photos and short videos uploaded to the app (skills/dashcam.py). Retirement dates:
-# https://platform.claude.com/docs/en/about-claude/model-deprecations
-# It must be a high-resolution model (Claude 4.7 or later), so pictures are not shrunk before it sees them.
-PHOTO_VISION_MODEL = "claude-sonnet-5-6"
-PHOTO_MAX_TOKENS = 16_000        # includes the model's thinking, which cannot be switched off
-PHOTO_MAX_FAILED_SHARE = 0.2     # more unassessed pictures than this share and no result is given
 
 
 # Clock sync (condition/clock.py): camera clock measured against GPS speed

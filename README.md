@@ -31,7 +31,7 @@ TARA is an AI-powered road appraisal tool that transforms dashcam footage into c
 
 Upload dashcam footage and a GPS track from any road. TARA:
 
-- 📹 Analyses every frame using Claude Opus 4.6 Vision (TMH12/ASTM D6433 standards)
+- 📹 Analyses every frame using Claude Vision (TMH12/ASTM D6433 standards)
 - 🗺️ Segments the road into homogeneous sections by surface and condition
 - 🔧 Selects appropriate interventions with Uganda-calibrated costs
 - 📊 Runs full cost-benefit analysis (NPV, EIRR, BCR, FYRR)
@@ -44,7 +44,7 @@ Upload dashcam footage and a GPS track from any road. TARA:
 
 Africa needs $181 billion annually in transport infrastructure. 80% of projects fail at feasibility — not because of money, but because project preparation takes weeks of specialist work most agencies can't afford. Road appraisal requires expensive software, trained specialists, and months of data gathering. TARA reduces this to hours using AI and a phone dashcam.
 
-## How Claude Opus 4.6 Is Used
+## How Claude Is Used
 
 - **Vision API** — Frame-by-frame road condition assessment from dashcam footage
 - **Condition narratives** — AI-written assessment grounded in what the camera observed
@@ -90,7 +90,7 @@ Pre-cached assessment results are included. Select a dataset from the dropdown t
 | Component | Technology |
 |-----------|-----------|
 | **Framework** | Dash (Python) |
-| **AI** | Claude Opus 4.6 (Vision + Text) via Anthropic API |
+| **AI** | Claude (Vision + Text) via Anthropic API; model names are in `config/parameters.py` |
 | **Map** | dash-leaflet with CartoDB Positron tiles |
 | **Data** | OpenStreetMap, UBOS Uganda census, WorldPop |
 | **Analysis** | Custom CBA engine with 2024 UNRA HDM-4 calibration |
@@ -102,7 +102,7 @@ Pre-cached assessment results are included. Select a dataset from the dropdown t
 ```
 tara-transport-assessment/
 ├── app.py                  # Main Dash application (7-step wizard + map)
-├── agent/                  # Claude Opus 4.6 orchestrator
+├── agent/                  # Claude orchestrator
 │   ├── orchestrator.py     # Agent loop with tool_use
 │   ├── tools.py            # Tool definitions for the agent
 │   └── prompts.py          # System prompts
@@ -111,8 +111,7 @@ tara-transport-assessment/
 │   ├── osm_lookup.py       # OpenStreetMap road search
 │   ├── osm_facilities.py   # Nearby facilities (health, education, markets)
 │   ├── worldpop.py         # Population data from WorldPop
-│   ├── kontur_population.py# Kontur population grid
-│   └── dashcam.py          # Dashcam image analysis
+│   └── kontur_population.py# Kontur population grid
 ├── engine/                 # Analysis modules
 │   ├── cba.py              # Cost-benefit analysis (NPV, EIRR, BCR, FYRR)
 │   ├── traffic.py          # Traffic forecasting (per-vehicle-class)

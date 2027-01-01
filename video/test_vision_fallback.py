@@ -1,6 +1,6 @@
 """Check: failed vision calls stay unassessed and never become a default rating.
 
-Run: venv/bin/python -m video.test_vision_fallback
+Run: venv/bin/python -m pytest video/test_vision_fallback.py
 """
 import json
 from types import SimpleNamespace
@@ -18,10 +18,11 @@ class FakeClient:
         self.messages = self
 
     def create(self, **_: object) -> SimpleNamespace:
-        return SimpleNamespace(content=[SimpleNamespace(text=next(self.texts))])
+        return SimpleNamespace(stop_reason="end_turn", content=[
+            SimpleNamespace(type="thinking", thinking=""), SimpleNamespace(type="text", text=next(self.texts))])
 
 
-def main() -> None:
+def test_failed_frames_stay_unassessed() -> None:
     """One bad frame of ten is dropped; mostly-bad runs raise."""
     frames = [{"image_base64": ""} for _ in range(10)]
     texts = ["not json", "still not json"] + [json.dumps(GOOD)] * 9  # frame 0 fails both attempts
@@ -35,8 +36,3 @@ def main() -> None:
         pass
     else:
         raise AssertionError("all-failed run should raise")
-    print("OK: vision fallback check passed")
-
-
-if __name__ == "__main__":
-    main()

@@ -1,6 +1,6 @@
 """
 TARA Agent Orchestrator
-Manages the Opus 4.6 agent loop: API calls, tool execution, and state management.
+Manages the Claude agent loop: API calls, tool execution, and state management.
 Uses the synchronous Anthropic client for Streamlit compatibility.
 """
 
@@ -11,10 +11,10 @@ import anthropic
 
 from agent.prompts import SYSTEM_PROMPT
 from agent.tools import TOOL_DEFINITIONS, execute_tool
+from config.parameters import AGENT_MAX_TOKENS, AGENT_MODEL
 
 
 MAX_ITERATIONS = 10
-MODEL = "claude-opus-4-6"
 
 TOOL_LABELS = {
     "search_road": "Searching for road on OpenStreetMap",
@@ -26,7 +26,6 @@ TOOL_LABELS = {
     "validate_inputs": "Validating inputs",
     "calculate_equity": "Calculating equity score",
     "generate_report": "Generating report",
-    "analyze_dashcam": "Analysing road condition",
 }
 
 
@@ -60,8 +59,6 @@ def _tool_input_summary(tool_name: str, tool_input: dict) -> str:
         detail = ""
     elif tool_name == "generate_report":
         detail = ""
-    elif tool_name == "analyze_dashcam":
-        detail = ""
     else:
         detail = ""
 
@@ -79,13 +76,12 @@ def create_agent() -> dict:
         "messages": [],
         "tools": TOOL_DEFINITIONS,
         "system_prompt": SYSTEM_PROMPT,
-        "model": MODEL,
+        "model": AGENT_MODEL,
         "road_data": None,
         "facilities_data": None,
         "cba_results": None,
         "sensitivity_results": None,
         "equity_results": None,
-        "condition_data": None,
         "report_pdf": None,
         "maps": [],
     }
@@ -138,7 +134,7 @@ def process_message_sync(
         try:
             response = client.messages.create(
                 model=agent_state["model"],
-                max_tokens=4096,
+                max_tokens=AGENT_MAX_TOKENS,
                 system=agent_state["system_prompt"],
                 tools=agent_state["tools"],
                 messages=agent_state["messages"],
@@ -150,6 +146,10 @@ def process_message_sync(
                 "content": error_msg,
             })
             return error_msg, agent_state, maps_collected
+
+        if response.stop_reason == "refusal":
+            # The declined turn is left out of the history
+            return "Claude declined to answer this request. Please rephrase it.", agent_state, maps_collected
 
         # Process the response
         assistant_content = response.content
@@ -171,7 +171,8 @@ def process_message_sync(
             for block in assistant_content:
                 if block.type == "tool_use":
                     tool_name = block.name
-                    tool_input = block.input
+                    # A copy: the model's own turn must go back unchanged, or the API refuses the next call
+                    tool_input = dict(block.input)
 
                     # Inject agent state for tools that need it
                     if tool_name == "generate_report":
@@ -180,9 +181,6 @@ def process_message_sync(
                         tool_input["_cba_results"] = agent_state.get("cba_results")
                         tool_input["_sensitivity_results"] = agent_state.get("sensitivity_results")
                         tool_input["_equity_results"] = agent_state.get("equity_results")
-                        tool_input["_condition_data"] = agent_state.get("condition_data")
-                    elif tool_name == "analyze_dashcam":
-                        tool_input["_road_data"] = agent_state.get("road_data")
 
                     # Execute the tool
                     _emit(on_progress, "tool_start", {
@@ -232,7 +230,8 @@ def process_message_sync(
             _emit(on_progress, "continuing", {"iteration": iteration})
         else:
             # Unknown stop reason — extract text and return
-            response_text = _extract_text(assistant_content)
+            response_text = _extract_text(assistant_content) or (
+                f"Claude stopped before giving an answer (stop reason: {response.stop_reason}).")
             break
     else:
         # Max iterations reached
@@ -268,9 +267,6 @@ def _update_agent_state(agent_state: dict, tool_name: str, result: dict) -> None
 
     elif tool_name == "calculate_equity" and "_equity_results" in result:
         agent_state["equity_results"] = result["_equity_results"]
-
-    elif tool_name == "analyze_dashcam" and "_condition_data" in result:
-        agent_state["condition_data"] = result["_condition_data"]
 
     elif tool_name == "generate_report" and "_report_data" in result:
         report_data = result["_report_data"]

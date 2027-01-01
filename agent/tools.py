@@ -1,6 +1,6 @@
 """
 TARA Agent Tool Definitions & Dispatcher
-Defines the 11 tools available to the Opus 4.6 agent and routes execution.
+Defines the 11 tools available to the Claude agent and routes execution.
 """
 
 import json
@@ -9,7 +9,6 @@ from typing import Any
 
 from skills.osm_lookup import search_road, get_road_summary
 from skills.osm_facilities import find_facilities, get_facilities_summary, calculate_distances_to_road
-from skills.dashcam import analyze_dashcam_media, get_dashcam_summary
 from output.maps import create_road_map
 from engine.traffic import forecast_traffic
 from engine.cba import run_cba
@@ -295,35 +294,6 @@ TOOL_DEFINITIONS = [
             "required": [],
         },
     },
-    {
-        "name": "analyze_dashcam",
-        "description": (
-            "Analyse road condition from a dashcam image or video using Claude Vision. "
-            "Returns condition score (0-100), surface type, defects, IRI estimate, and drainage condition. "
-            "Requires a file path to an uploaded image (jpg/png) or video (mp4/avi/mov)."
-        ),
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "file_path": {
-                    "type": "string",
-                    "description": "Path to the dashcam image or video file",
-                },
-                "media_type": {
-                    "type": "string",
-                    "description": "Type of media: 'image' or 'video'",
-                    "enum": ["image", "video"],
-                    "default": "image",
-                },
-                "sample_interval_sec": {
-                    "type": "number",
-                    "description": "Seconds between frame samples for video (default: 5.0)",
-                    "default": 5.0,
-                },
-            },
-            "required": ["file_path"],
-        },
-    },
 ]
 
 
@@ -360,8 +330,6 @@ def execute_tool(tool_name: str, tool_input: dict) -> dict[str, Any]:
             return _exec_calculate_equity(tool_input)
         elif tool_name == "generate_report":
             return _exec_generate_report(tool_input)
-        elif tool_name == "analyze_dashcam":
-            return _exec_analyze_dashcam(tool_input)
         else:
             return {"error": f"Unknown tool: {tool_name}"}
     except Exception as e:
@@ -661,7 +629,6 @@ def _exec_generate_report(tool_input: dict) -> dict:
     cba_results = tool_input.get("_cba_results")
     sensitivity_results = tool_input.get("_sensitivity_results")
     equity_results = tool_input.get("_equity_results")
-    condition_data = tool_input.get("_condition_data")
 
     result = {}
 
@@ -673,7 +640,6 @@ def _exec_generate_report(tool_input: dict) -> dict:
             cba_results=cba_results,
             sensitivity_results=sensitivity_results,
             equity_results=equity_results,
-            condition_data=condition_data,
         )
         result["markdown"] = md
 
@@ -686,7 +652,6 @@ def _exec_generate_report(tool_input: dict) -> dict:
                 cba_results=cba_results,
                 sensitivity_results=sensitivity_results,
                 equity_results=equity_results,
-                condition_data=condition_data,
             )
             result["pdf_generated"] = True
             result["_pdf_bytes"] = pdf_bytes
@@ -699,29 +664,6 @@ def _exec_generate_report(tool_input: dict) -> dict:
         "result": {k: v for k, v in result.items() if k != "_pdf_bytes"},
         "summary": summary,
         "_report_data": result,
-    }
-
-
-def _exec_analyze_dashcam(tool_input: dict) -> dict:
-    file_path = tool_input["file_path"]
-    media_type = tool_input.get("media_type", "image")
-    sample_interval = tool_input.get("sample_interval_sec", 5.0)
-    road_data = tool_input.get("_road_data")
-
-    result = analyze_dashcam_media(
-        file_path=file_path,
-        media_type=media_type,
-        road_data=road_data,
-        sample_interval_sec=sample_interval,
-    )
-
-    summary = get_dashcam_summary(result)
-    if not result["found"]:
-        return {"error": summary, "summary": summary}  # no condition data, so an earlier result is kept
-    return {
-        "result": {k: v for k, v in result.items() if k != "segments"},
-        "summary": summary,
-        "_condition_data": result,
     }
 
 
