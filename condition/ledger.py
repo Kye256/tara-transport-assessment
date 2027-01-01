@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -39,6 +42,14 @@ class Ledger:
         return sum(actual.get(run_id, usd) for run_id, usd in reserved.items()) + sum(
             usd for run_id, usd in actual.items() if run_id not in reserved)
 
+    @contextmanager
+    def _alone(self) -> Iterator[None]:
+        """Hold the ledger, so that two runs started together take turns to check the cap and write."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.path.with_suffix(".lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)  # let go when the file closes, also if the run is killed
+            yield
+
     def _append(self, kind: str, run_id: str, usd: float, **more: Any) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         entry = {"kind": kind, "run_id": run_id, "usd": round(float(usd), 6),
@@ -51,13 +62,14 @@ class Ledger:
 
         Raises ValueError for a run id the ledger has already seen, so no run is reserved twice.
         """
-        if any(e["run_id"] == run_id for e in self.entries()):
-            raise ValueError(f"run {run_id} is already in {self.path}; choose another run id")
-        committed = self.committed_usd()
-        if committed + ceiling_usd > cap_usd:
-            raise CapExceeded(f"run {run_id} could cost up to ${ceiling_usd:.2f}; ${committed:.2f} is already "
-                              f"committed in {self.path}; together that passes the cap of ${cap_usd:.2f}")
-        self._append("reserved", run_id, ceiling_usd, cap_usd=cap_usd, **more)
+        with self._alone():
+            if any(e["run_id"] == run_id for e in self.entries()):
+                raise ValueError(f"run {run_id} is already in {self.path}; choose another run id")
+            committed = self.committed_usd()
+            if committed + ceiling_usd > cap_usd:
+                raise CapExceeded(f"run {run_id} could cost up to ${ceiling_usd:.2f}; ${committed:.2f} is already "
+                                  f"committed in {self.path}; together that passes the cap of ${cap_usd:.2f}")
+            self._append("reserved", run_id, ceiling_usd, cap_usd=cap_usd, **more)
 
     def settle(self, run_id: str, actual_usd: float, **more: Any) -> None:
         """Record what a run actually cost; from now on it counts instead of the reservation."""

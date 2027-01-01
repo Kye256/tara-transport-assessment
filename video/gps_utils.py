@@ -9,9 +9,6 @@ from datetime import datetime, timedelta, timezone
 from config.parameters import VIDEO_GPS_MAX_GAP_S, VIDEO_GPS_TOLERANCE_S
 
 
-GPX_NS = "{http://www.topografix.com/GPX/1/1}"
-
-
 def haversine(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     """Return distance in metres between two GPS coordinates."""
     R = 6_371_000  # Earth radius in metres
@@ -23,23 +20,31 @@ def haversine(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 
 
 def parse_gpx(gpx_path: str) -> list[dict]:
-    """Parse GPX file, extract trackpoints with lat, lon, elevation, time."""
+    """Parse a GPX file of any version: trackpoints with lat, lon, elevation, time.
+
+    A time with no zone is UTC, as the GPX standard says: https://www.topografix.com/GPX/1/1/
+
+    Raises:
+        ValueError: the file has no trackpoints.
+    """
     tree = ET.parse(gpx_path)
     root = tree.getroot()
 
     trackpoints = []
-    for trkpt in root.iter(f"{GPX_NS}trkpt"):
+    for trkpt in root.iterfind(".//{*}trkpt"):
         lat = float(trkpt.attrib["lat"])
         lon = float(trkpt.attrib["lon"])
 
-        ele_el = trkpt.find(f"{GPX_NS}ele")
+        ele_el = trkpt.find("{*}ele")
         elevation = float(ele_el.text) if ele_el is not None else None
 
-        time_el = trkpt.find(f"{GPX_NS}time")
+        time_el = trkpt.find("{*}time")
         time_obj = None
         if time_el is not None:
             ts = time_el.text.replace("Z", "+00:00")
             time_obj = datetime.fromisoformat(ts)
+            if time_obj.tzinfo is None:
+                time_obj = time_obj.replace(tzinfo=timezone.utc)
 
         trackpoints.append({
             "lat": lat,
@@ -48,6 +53,8 @@ def parse_gpx(gpx_path: str) -> list[dict]:
             "time": time_obj,
         })
 
+    if not trackpoints:
+        raise ValueError(f"no trackpoints in {gpx_path}")
     return trackpoints
 
 

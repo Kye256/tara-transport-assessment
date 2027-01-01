@@ -54,6 +54,7 @@ def run_cba(
     new_road_iri: Optional[float] = None,
     include_generated_traffic: bool = True,
     residual_value_factor: float = RESIDUAL_VALUE_FACTOR,
+    road_type: str = "two_lane_paved",
 ) -> dict:
     """
     Run a full cost-benefit analysis for a road project.
@@ -86,6 +87,8 @@ def run_cba(
         new_road_iri: Average roughness of a gravel road over its life, m/km
         include_generated_traffic: Whether to include generated traffic benefits
         residual_value_factor: Fraction of construction cost as residual value
+        road_type: The finished road, as a key of ROAD_CAPACITY; benefits stop at its capacity (used if
+            traffic_forecast is None)
 
     Returns:
         Dict with NPV, EIRR, BCR, FYRR, year-by-year cashflows, summary.
@@ -121,8 +124,9 @@ def run_cba(
         require_number("new_road_iri", new_road_iri, above=0)
         cost_change = calculate_generalised_cost_change(
             voc_without or VOC_RATES["without_project"], voc_with, vot_without or VOT_RATES["without_project"], vot_with)
-        gravel_traffic = {"road_type": "two_lane_gravel",
-                          "generated_traffic_pct": max(0.0, PRICE_ELASTICITY_DEMAND * cost_change)}
+        gravel_traffic = {"generated_traffic_pct": max(0.0, PRICE_ELASTICITY_DEMAND * cost_change)}
+        if "gravel" not in road_type:
+            raise ValueError(f"road_type must be a gravel road's, got {road_type!r}")
 
     # Generate traffic forecast if not provided
     if traffic_forecast is None:
@@ -136,6 +140,7 @@ def run_cba(
             road_length_km=road_length_km,
             vehicle_split=vehicle_split,
             base_year=base_year,
+            road_type=road_type,
             **gravel_traffic,
         )
     _check_forecast(traffic_forecast)

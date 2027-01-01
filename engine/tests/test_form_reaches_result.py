@@ -21,7 +21,7 @@ def app():
 def appraise(app):
     def run(condition):
         outputs = app.run_cba_callback(1, ROAD, None, condition, 3000, 3.5, [45, 25, 20, 10],
-                                       8_000_000, 3, 12, 20, 2026, 2560, None, None, None, "sealed", None, None, None, None, None)
+                                       8_000_000, 3, 12, 20, 2026, 2560, None, None, None, "sealed", None, None, None, None, None, "two_lane_paved")
         return outputs[1]
     return run
 
@@ -104,11 +104,11 @@ def test_the_finished_surface_starts_empty_and_gravel_asks_for_more(app):
         assert getattr(component(step, name), "value", None) is None
     assert app.gate_next_button(4, ROAD, None, 3000, 3.5, 5_000_000, None, None) is True
     assert app.gate_next_button(4, ROAD, None, 3000, 3.5, 5_000_000, "gravel", None) is False
-    assert app.show_gravel_inputs("gravel") == {} and app.show_gravel_inputs("sealed") == {"display": "none"}
+    assert app.show_gravel_inputs("gravel") == ({}, {"display": "none"}) and app.show_gravel_inputs("sealed") == ({"display": "none"}, {})
 
 
 def test_changing_an_input_clears_the_old_results(app):
-    cleared = app.clear_old_results(*[None] * 21)
+    cleared = app.clear_old_results(*[None] * 22)
     assert all(value is None for value in cleared[:5])
     assert "Run" in str(cleared[5])
     entry = next(v for k, v in (app.app.callback_map | dash._callback.GLOBAL_CALLBACK_MAP).items()
@@ -119,7 +119,7 @@ def test_changing_an_input_clears_the_old_results(app):
                  "discount-rate-input", "analysis-period-input", "base-year-input", "old-road-routine-input",
                  "old-road-repair-input", "old-road-repair-year-input", "old-road-repair-every-input",
                  "finished-surface-select", "gravel-iri-input", "gravel-routine-input", "regravel-cost-input",
-                 "regravel-every-input"):
+                 "regravel-every-input", "road-type-select"):
         assert name in watched
 
 
@@ -145,7 +145,7 @@ def test_a_huge_request_is_refused(app):
 
 def _result_screen(app, traffic):
     return str(app.run_cba_callback(1, ROAD, None, None, traffic, 3.5, [45, 25, 20, 10],
-                                    8_000_000, 3, 12, 20, 2026, 2560, None, None, None, "sealed", None, None, None, None, None)[0])
+                                    8_000_000, 3, 12, 20, 2026, 2560, None, None, None, "sealed", None, None, None, None, None, "two_lane_paved")[0])
 
 
 def test_the_result_screen_says_when_the_road_fills_up(app):
@@ -158,7 +158,7 @@ def test_a_chart_that_fails_is_said(app, monkeypatch):
         raise RuntimeError("no fonts")
     monkeypatch.setattr("output.charts.create_waterfall_chart", fail)
     right = app.run_cba_callback(1, ROAD, None, None, 3000, 3.5, [45, 25, 20, 10],
-                                 8_000_000, 3, 12, 20, 2026, 2560, None, None, None, "sealed", None, None, None, None, None)[2]
+                                 8_000_000, 3, 12, 20, 2026, 2560, None, None, None, "sealed", None, None, None, None, None, "two_lane_paved")[2]
     assert "no fonts" in str(right)
 
 
@@ -166,7 +166,7 @@ def test_the_interpretation_is_given_the_congestion(app, appraise, monkeypatch):
     asked = []
     monkeypatch.setattr("agent.orchestrator.process_message_sync", lambda agent, prompt: asked.append(prompt) or ("Fine.", agent, []))
     busy = app.run_cba_callback(1, ROAD, None, None, 6000, 3.5, [45, 25, 20, 10],
-                                8_000_000, 3, 12, 20, 2026, 2560, None, None, None, "sealed", None, None, None, None, None)[1]
+                                8_000_000, 3, 12, 20, 2026, 2560, None, None, None, "sealed", None, None, None, None, None, "two_lane_paved")[1]
     assert app.ai_interpretation(1, busy, None, ROAD)["text"] == "Fine."
     assert "Traffic passes the road's capacity" in asked[0]
 

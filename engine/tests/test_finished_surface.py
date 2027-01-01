@@ -139,6 +139,14 @@ def test_the_chat_asks_too(tool: str) -> None:
     assert "sealed or gravel" in SYSTEM_PROMPT
 
 
+def test_a_gravel_road_is_not_given_a_sealed_roads_capacity() -> None:
+    assert appraise(**GRAVEL | {"road_type": "dual_carriageway"})["traffic_forecast"]["capacity"] == 3000
+    assert "cannot be appraised" in execute_tool("run_cba", ROAD | CHAT_GRAVEL | {"road_type": "dual_carriageway"})["error"]
+    assert "which carry 3,000" in execute_tool("run_cba", ROAD | CHAT_GRAVEL)["summary"]
+    with pytest.raises(ValueError, match="road_type"):
+        run_cba(**appraisal_inputs(**QUIET | GRAVEL) | {"road_type": "two_lane_paved"})
+
+
 def test_the_chat_and_the_form_agree() -> None:
     chat = execute_tool("run_cba", ROAD | CHAT_GRAVEL | {"discount_rate": 0.12})["_full_result"]
     form = appraise(**GRAVEL | {"road_data": {"total_length_km": 10}, "growth_rate_pct": 3.5, "discount_rate_pct": 12,
