@@ -162,7 +162,7 @@ def generate_report_pdf(
 
     pdf.cell(0, 30, "", ln=True)
     pdf.set_font("Helvetica", "B", 18)
-    pdf.cell(0, 12, road_name, ln=True, align="C")
+    pdf.cell(0, 12, _sanitize_text(road_name), ln=True, align="C")
     if road_length is not None:
         pdf.set_font("Helvetica", "", 14)
         pdf.cell(0, 10, f"{road_length:g} km", ln=True, align="C")
@@ -687,14 +687,14 @@ def _pdf_section_header(pdf, title: str):
 
 def _pdf_paragraph(pdf, text: str):
     pdf.set_font("Helvetica", "", 10)
-    pdf.multi_cell(0, 5, text)
+    pdf.multi_cell(0, 5, _sanitize_text(text))
     pdf.cell(0, 3, "", ln=True)
 
 
 def _pdf_table_row(pdf, cells: list[str], widths: list[int], bold: bool = False):
     pdf.set_font("Helvetica", "B" if bold else "", 9)
     for i, (cell, w) in enumerate(zip(cells, widths)):
-        pdf.cell(w, 7, str(cell), border=1, align="C" if i > 0 else "L")
+        pdf.cell(w, 7, _sanitize_text(str(cell)), border=1, align="C" if i > 0 else "L")
     pdf.ln()
 
 

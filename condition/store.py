@@ -74,8 +74,21 @@ def client_from_env() -> tuple[object, str]:
     return client, os.environ[ENV_BUCKET]
 
 
+SURVEY_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+def _inside(folder: Path, name: str) -> Path:
+    """``folder/name``, refused when the name from the bucket would land outside the folder."""
+    if "\\" in name or Path(name).is_absolute() or ".." in Path(name).parts or not Path(name).parts:
+        raise StoreError(f"store: the stored manifest lists {name!r}, which is not a file inside {folder}. "
+                         "Nothing was downloaded.")
+    return folder / name
+
+
 def survey_prefix(survey_id: str) -> str:
-    """Where a survey lives in the bucket."""
+    """Where a survey lives in the bucket. The id must be one plain name, so it cannot point anywhere else."""
+    if not SURVEY_ID.fullmatch(survey_id):
+        raise StoreError(f"store: {survey_id!r} is not a survey id. Use letters, digits, '.', '_' and '-' only.")
     return f"surveys/{survey_id}/"
 
 
@@ -223,10 +236,9 @@ def pull(client, bucket: str, survey_id: str, to: Path, kinds: tuple[str, ...] =
         raise StoreError(f"store: no survey '{survey_id}' in bucket '{bucket}' (no manifest found).")
     manifest = json.loads(raw)
     fetched = 0
-    for entry in manifest["files"]:
-        if entry["kind"] not in kinds:
-            continue
-        dest = Path(to) / ("gpx" if entry["kind"] == "gpx" else "clips") / entry["name"]
+    wanted = [(entry, _inside(Path(to) / ("gpx" if entry["kind"] == "gpx" else "clips"), entry["name"]))
+              for entry in manifest["files"] if entry["kind"] in kinds]  # every name is checked before any download
+    for entry, dest in wanted:
         if _local_matches(dest, entry):
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)

@@ -100,3 +100,14 @@ def test_report_preview_shows_what_the_report_will_hold(app, appraise, monkeypat
     app.show_report_summary(cba, 7, ROAD, {"f": 1}, None, {"s": 1}, {"e": 1}, {"c": 1})
     assert seen == {"cba_results": cba, "road_data": ROAD, "facilities_data": {"f": 1}, "population_data": None,
                     "sensitivity_results": {"s": 1}, "equity_results": {"e": 1}, "condition_data": {"c": 1}}
+
+
+def test_the_page_cannot_open_a_file_outside_the_scanned_surveys(app, tmp_path):
+    (tmp_path / "track.gpx").write_text("<gpx/>")
+    assert app.update_video_upload_status(str(tmp_path), str(tmp_path / "track.gpx"))[1] is True  # run stays disabled
+    assert app.show_cache_status(str(tmp_path), str(tmp_path / "track.gpx"))[1] == {"display": "none"}
+    assert not app._is_known_dataset(str(tmp_path), str(tmp_path / "track.gpx"))
+
+
+def test_a_huge_request_is_refused(app):
+    assert app.server.config["MAX_CONTENT_LENGTH"] == 64 * 1024 * 1024

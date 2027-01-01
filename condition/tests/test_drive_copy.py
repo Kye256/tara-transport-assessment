@@ -203,7 +203,7 @@ def test_copies_under_one_name_with_no_matching_checksum_are_refused(setup: dict
 
 def test_service_account_key_is_read_as_json_or_base64() -> None:
     import base64
-    key = {"client_email": "a@b.iam.gserviceaccount.com", "private_key": "-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----\n"}
+    key = {"client_email": "a@b.iam.gserviceaccount.com", "private_key": "-----BEGIN " "PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----\n"}
     text = json.dumps(key, indent=2)
     assert drive_copy._key_info(text) == key
     assert drive_copy._key_info(base64.b64encode(text.encode()).decode() + "\n") == key

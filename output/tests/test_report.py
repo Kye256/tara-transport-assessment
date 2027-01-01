@@ -180,3 +180,8 @@ def test_photos_are_this_surveys_own(monkeypatch):
     sections = [{"properties": {"representative_image": base64.b64encode(picture.getvalue()).decode()}}, {"properties": {}}]
     generate_report_pdf(condition_data=VIDEO, video_data={"metadata": {"dataset_name": "x"}, "geojson": {"features": sections}})
     assert [name.getvalue() for name in shown] == [picture.getvalue()]
+
+
+def test_a_road_name_with_unusual_letters_still_makes_a_pdf(cba):
+    road = {"found": True, "name": "St Mary\u2019s \u2013 \u014bora road", "total_length_km": 10, "attributes": {}}
+    assert generate_report_pdf(road_data=road, cba_results=cba).startswith(b"%PDF")
