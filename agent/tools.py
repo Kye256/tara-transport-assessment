@@ -716,6 +716,8 @@ def _exec_analyze_dashcam(tool_input: dict) -> dict:
     )
 
     summary = get_dashcam_summary(result)
+    if not result["found"]:
+        return {"error": summary, "summary": summary}  # no condition data, so an earlier result is kept
     return {
         "result": {k: v for k, v in result.items() if k != "segments"},
         "summary": summary,

@@ -2,15 +2,56 @@
 TARA Dashcam Analysis
 Analyses road condition from dashcam video or images using Claude Vision API.
 Extracts frames from video, sends to Vision API, aggregates condition scores.
+
+Pictures are sent at native resolution. A picture that could not be assessed is counted as
+unassessed, never given a default score, and a failed call is reported with its reason.
+For a survey, use the condition engine (``condition/``) instead.
 """
 
 import base64
+import hashlib
 import io
+import json
 import os
-import tempfile
+from collections import Counter
 from typing import Optional
 
 import anthropic
+from PIL import Image
+
+from condition.views import check_budget
+from config.parameters import PHOTO_MAX_FAILED_SHARE, PHOTO_MAX_TOKENS, PHOTO_VISION_MODEL
+
+MEDIA_TYPES = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp", "GIF": "image/gif"}
+
+ANSWER_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "road_visible": {"type": "boolean"},
+        "condition_score": {"type": "number"},
+        "surface_type": {"type": "string", "enum": ["asphalt", "gravel", "earth", "concrete", "mixed"]},
+        "defects": {"type": "array", "items": {"type": "string"}},
+        "iri_estimate": {
+            "type": "object",
+            "properties": {"min": {"type": "number"}, "max": {"type": "number"}},
+            "required": ["min", "max"],
+            "additionalProperties": False,
+        },
+        "drainage_condition": {"type": "string", "enum": ["good", "fair", "poor", "blocked", "unknown"]},
+        "notes": {"type": "string"},
+    },
+    "required": ["road_visible", "condition_score", "surface_type", "defects", "iri_estimate",
+                 "drainage_condition", "notes"],
+    "additionalProperties": False,
+}
+
+
+class DashcamError(RuntimeError):
+    """The analysis cannot go on; the message says why."""
+
+
+class UnassessedFrame(DashcamError):
+    """One picture got no usable answer; the others may still be assessed."""
 
 
 def analyze_dashcam_media(
@@ -31,7 +72,8 @@ def analyze_dashcam_media(
         api_key: Anthropic API key (defaults to env var)
 
     Returns:
-        Dict with condition scores, surface type, defects, IRI estimate
+        Dict with condition scores, surface type, defects, IRI estimate, the model used and the
+        pictures left unassessed. On failure, ``found`` is False and ``error`` says why.
     """
     if api_key is None:
         api_key = os.environ.get("ANTHROPIC_API_KEY")
@@ -46,25 +88,25 @@ def analyze_dashcam_media(
             f"surface: {', '.join(road_data.get('attributes', {}).get('surface_types', ['unknown']))}."
         )
 
-    if media_type == "video":
-        frames = _extract_video_frames(file_path, sample_interval_sec)
-        if not frames:
-            return {"found": False, "error": "Could not extract frames from video"}
-    else:
-        # Single image
-        with open(file_path, "rb") as f:
-            image_bytes = f.read()
-        frames = [image_bytes]
+    segments: list[dict] = []
+    unassessed: list[dict] = []
+    try:
+        if media_type == "video":
+            frames = _extract_video_frames(file_path, sample_interval_sec)
+        else:
+            with open(file_path, "rb") as f:
+                frames = [f.read()]
+        for i, frame_bytes in enumerate(frames):
+            try:
+                segments.append(_analyze_frame_with_vision(frame_bytes, api_key, road_context, i, len(frames)))
+            except UnassessedFrame as e:
+                unassessed.append({"frame": i + 1, "reason": str(e)})
+    except DashcamError as e:
+        return {"found": False, "error": str(e)}
 
-    # Analyse each frame
-    segments = []
-    for i, frame_bytes in enumerate(frames):
-        result = _analyze_frame_with_vision(frame_bytes, api_key, road_context, i, len(frames))
-        if result:
-            segments.append(result)
-
-    if not segments:
-        return {"found": False, "error": "Vision analysis returned no results"}
+    if not segments or len(unassessed) / len(frames) > PHOTO_MAX_FAILED_SHARE:
+        reasons = "; ".join(f"picture {u['frame']}: {u['reason']}" for u in unassessed)
+        return {"found": False, "error": f"{len(unassessed)} of {len(frames)} pictures could not be assessed ({reasons})"}
 
     aggregated = _aggregate_results(segments)
 
@@ -73,13 +115,15 @@ def analyze_dashcam_media(
         "source": media_type,
         "frame_count": len(frames),
         "segments_analyzed": len(segments),
+        "unassessed": unassessed,
+        "model": PHOTO_VISION_MODEL,
         "overall_condition": aggregated["overall_condition"],
         "overall_iri_estimate": aggregated["iri_estimate"],
         "surface_type": aggregated["surface_type"],
         "defects": aggregated["defects"],
         "drainage_condition": aggregated["drainage_condition"],
         "segments": segments,
-        "summary": _build_summary(aggregated, media_type, len(frames)),
+        "summary": _build_summary(aggregated, media_type, len(segments), len(unassessed)),
     }
 
 
@@ -114,7 +158,8 @@ def get_dashcam_summary(results: dict) -> str:
         f"| Surface Type | {surface.title()} |",
         f"| IRI Estimate | {iri['min']}-{iri['max']} m/km |",
         f"| Drainage | {drainage.title()} |",
-        f"| Frames Analysed | {results.get('frame_count', 0)} |",
+        f"| Frames Analysed | {results['segments_analyzed']} |",
+        f"| Frames Not Assessed | {len(results['unassessed'])} |",
         "",
     ]
 
@@ -140,22 +185,20 @@ def _extract_video_frames(
         max_frames: Maximum frames to extract
 
     Returns:
-        List of JPEG-encoded frame bytes
+        List of JPEG-encoded frame bytes, at the video's own resolution
+
+    Raises:
+        DashcamError: the video cannot be opened or holds no readable frame
     """
-    try:
-        import cv2
-    except ImportError:
-        return []
+    import cv2
 
     cap = cv2.VideoCapture(video_path)
     if not cap.isOpened():
-        return []
+        raise DashcamError("The video could not be opened")
 
     fps = cap.get(cv2.CAP_PROP_FPS)
     if fps <= 0:
         fps = 30.0
-    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-    duration_sec = total_frames / fps
 
     frame_interval = int(fps * interval_sec)
     if frame_interval < 1:
@@ -170,19 +213,15 @@ def _extract_video_frames(
         if not ret:
             break
 
-        # Resize for API efficiency (max 1024px width)
-        h, w = frame.shape[:2]
-        if w > 1024:
-            scale = 1024 / w
-            frame = cv2.resize(frame, (1024, int(h * scale)))
-
-        # Encode as JPEG
-        _, buffer = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        # Native size: condition is never rated from a resized picture
+        _, buffer = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 95])
         frames.append(buffer.tobytes())
 
         frame_idx += frame_interval
 
     cap.release()
+    if not frames:
+        raise DashcamError("No frame could be read from the video")
     return frames
 
 
@@ -192,42 +231,51 @@ def _analyze_frame_with_vision(
     road_context: str = "",
     frame_index: int = 0,
     total_frames: int = 1,
-) -> Optional[dict]:
+) -> dict:
     """
-    Analyse a single frame using Claude Vision API.
+    Analyse a single picture using Claude Vision API.
 
-    Returns dict with condition_score, surface_type, defects, iri_estimate, drainage, notes.
+    Returns dict with condition_score, surface_type, defects, iri_estimate, drainage_condition, notes
+    and the picture's SHA-256.
+
+    Raises UnassessedFrame when this picture got no usable answer, and DashcamError when the picture
+    cannot be sent at native size or the call itself failed.
     """
+    try:
+        with Image.open(io.BytesIO(frame_bytes)) as image:
+            media_type = MEDIA_TYPES.get(image.format or "")
+            width, height = image.size
+    except OSError as e:
+        raise DashcamError("The file is not a picture that can be read") from e
+    if media_type is None:
+        raise DashcamError("The picture must be a JPEG, PNG, WebP or GIF file")
+    try:
+        check_budget(width, height)
+    except ValueError as e:
+        raise DashcamError(f"The picture is {width} x {height} pixels, so Claude would shrink it before looking at it. "
+                           "Condition is never rated from a shrunken picture: crop it to the road, "
+                           "at most 2576 x 1456 pixels, without resizing.") from e
+
     prompt = f"""Analyse this road image for condition assessment. {road_context}
 
 You are an experienced road engineer assessing pavement condition.
 
-Respond with ONLY a JSON object (no markdown, no explanation) with these fields:
-{{
-    "condition_score": <0-100, where 100=perfect, 0=impassable>,
-    "surface_type": "<asphalt|gravel|earth|concrete|mixed>",
-    "defects": ["<list of observed defects: potholes, rutting, cracking, raveling, edge_break, etc.>"],
-    "iri_estimate": {{"min": <number>, "max": <number>}},
-    "drainage_condition": "<good|fair|poor|blocked>",
-    "notes": "<brief observation>"
-}}
+- road_visible: false when the road surface cannot be seen well enough to judge its condition
+- condition_score: 0 to 100, where 100 is perfect and 0 is impassable
+- defects: those you can see (potholes, rutting, cracking, raveling, edge_break, etc.); empty when none
+- iri_estimate: a range in m/km
+- drainage_condition: unknown when the picture does not show it
+- notes: one brief observation
 
 IRI guidelines: new asphalt 2-3, good paved 3-5, fair paved 5-8, poor paved 8-12, gravel 8-16, earth 12-25.
 Frame {frame_index + 1} of {total_frames}."""
 
-    image_b64 = base64.b64encode(frame_bytes).decode("utf-8")
-
-    # Detect media type from bytes
-    media_type = "image/jpeg"
-    if frame_bytes[:8] == b'\x89PNG\r\n\x1a\n':
-        media_type = "image/png"
-
     client = anthropic.Anthropic(api_key=api_key)
-
     try:
         response = client.messages.create(
-            model="claude-sonnet-4-5-20250929",
-            max_tokens=500,
+            model=PHOTO_VISION_MODEL,
+            max_tokens=PHOTO_MAX_TOKENS,
+            output_config={"format": {"type": "json_schema", "schema": ANSWER_SCHEMA}},
             messages=[{
                 "role": "user",
                 "content": [
@@ -236,89 +284,65 @@ Frame {frame_index + 1} of {total_frames}."""
                         "source": {
                             "type": "base64",
                             "media_type": media_type,
-                            "data": image_b64,
+                            "data": base64.standard_b64encode(frame_bytes).decode("ascii"),
                         },
+                        "transformations": {"oversized_image": "error"},
                     },
-                    {
-                        "type": "text",
-                        "text": prompt,
-                    },
+                    {"type": "text", "text": prompt},
                 ],
             }],
         )
-    except Exception:
-        return None
+    except anthropic.NotFoundError as e:
+        raise DashcamError(f"Claude model {PHOTO_VISION_MODEL} is not available. It may have been retired: set "
+                           f"PHOTO_VISION_MODEL in config/parameters.py to a current model. ({e.message})") from e
+    except anthropic.AuthenticationError as e:
+        raise DashcamError(f"The Anthropic API key was not accepted ({e.message})") from e
+    except anthropic.APIError as e:
+        raise DashcamError(f"The call to Claude failed ({type(e).__name__}: {e.message})") from e
 
-    # Parse JSON response
-    text = response.content[0].text.strip()
-    # Strip markdown code fences if present
-    if text.startswith("```"):
-        text = text.split("\n", 1)[1] if "\n" in text else text[3:]
-        if text.endswith("```"):
-            text = text[:-3]
-        text = text.strip()
+    if response.stop_reason != "end_turn":
+        raise UnassessedFrame(f"Claude stopped without a full answer ({response.stop_reason})")
+    # Current models can put a thinking block before the answer
+    text = "".join(block.text for block in response.content if block.type == "text")
+    return _checked_answer(text) | {"image_sha256": hashlib.sha256(frame_bytes).hexdigest()}
 
+
+def _checked_answer(text: str) -> dict:
+    """Parse one answer. Raises UnassessedFrame for anything missing or out of range; fills nothing in."""
     try:
-        import json
-        result = json.loads(text)
-        # Validate required fields
-        result.setdefault("condition_score", 50)
-        result.setdefault("surface_type", "unknown")
-        result.setdefault("defects", [])
-        result.setdefault("iri_estimate", {"min": 8, "max": 14})
-        result.setdefault("drainage_condition", "fair")
-        result.setdefault("notes", "")
-        return result
-    except (json.JSONDecodeError, ValueError):
-        return None
+        answer = json.loads(text)
+        missing = [k for k in ANSWER_SCHEMA["required"] if k not in answer]
+        if missing:
+            raise UnassessedFrame(f"the answer has no {', '.join(missing)}")
+        if not answer["road_visible"]:
+            raise UnassessedFrame("the road surface cannot be seen")
+        low, high = answer["iri_estimate"]["min"], answer["iri_estimate"]["max"]
+        if not 0 <= answer["condition_score"] <= 100:
+            raise UnassessedFrame(f"condition score {answer['condition_score']} is not between 0 and 100")
+        if not 0 < low <= high:
+            raise UnassessedFrame(f"IRI range {low} to {high} is not possible")
+    except (KeyError, TypeError, ValueError) as e:
+        raise UnassessedFrame("the answer could not be read") from e
+    return answer
 
 
 def _aggregate_results(segments: list[dict]) -> dict:
-    """Aggregate multiple frame analysis results into an overall assessment."""
-    if not segments:
-        return {
-            "overall_condition": 50,
-            "surface_type": "unknown",
-            "defects": [],
-            "iri_estimate": {"min": 8, "max": 14},
-            "drainage_condition": "fair",
-        }
+    """Aggregate the assessed pictures (at least one) into an overall assessment."""
+    def mean(values: list[float], digits: int | None = None) -> float:
+        return round(sum(values) / len(values), digits)
 
-    # Average condition score
-    scores = [s.get("condition_score", 50) for s in segments]
-    avg_condition = round(sum(scores) / len(scores))
-
-    # Most common surface type
-    surface_counts: dict[str, int] = {}
-    for s in segments:
-        st = s.get("surface_type", "unknown")
-        surface_counts[st] = surface_counts.get(st, 0) + 1
-    surface_type = max(surface_counts, key=surface_counts.get)
-
-    # Union of all defects
-    all_defects: set[str] = set()
-    for s in segments:
-        all_defects.update(s.get("defects", []))
-
-    # Average IRI estimates
-    iri_mins = [s.get("iri_estimate", {}).get("min", 8) for s in segments]
-    iri_maxs = [s.get("iri_estimate", {}).get("max", 14) for s in segments]
-    avg_iri_min = round(sum(iri_mins) / len(iri_mins), 1)
-    avg_iri_max = round(sum(iri_maxs) / len(iri_maxs), 1)
-
-    # Most common drainage
-    drainage_counts: dict[str, int] = {}
-    for s in segments:
-        d = s.get("drainage_condition", "fair")
-        drainage_counts[d] = drainage_counts.get(d, 0) + 1
-    drainage = max(drainage_counts, key=drainage_counts.get)
+    def most_common(key: str) -> str:
+        return Counter(s[key] for s in segments).most_common(1)[0][0]
 
     return {
-        "overall_condition": avg_condition,
-        "surface_type": surface_type,
-        "defects": sorted(all_defects),
-        "iri_estimate": {"min": avg_iri_min, "max": avg_iri_max},
-        "drainage_condition": drainage,
+        "overall_condition": mean([s["condition_score"] for s in segments]),
+        "surface_type": most_common("surface_type"),
+        "defects": sorted({d for s in segments for d in s["defects"]}),
+        "iri_estimate": {
+            "min": mean([s["iri_estimate"]["min"] for s in segments], 1),
+            "max": mean([s["iri_estimate"]["max"] for s in segments], 1),
+        },
+        "drainage_condition": most_common("drainage_condition"),
     }
 
 
@@ -336,7 +360,7 @@ def _condition_label(score: int) -> str:
         return "Very Bad"
 
 
-def _build_summary(aggregated: dict, media_type: str, frame_count: int) -> str:
+def _build_summary(aggregated: dict, media_type: str, assessed: int, unassessed: int) -> str:
     """Build a text summary for the agent."""
     condition = aggregated["overall_condition"]
     label = _condition_label(condition)
@@ -348,5 +372,5 @@ def _build_summary(aggregated: dict, media_type: str, frame_count: int) -> str:
         f"IRI estimate: {iri['min']}-{iri['max']} m/km. "
         f"Defects: {', '.join(aggregated['defects']) or 'none observed'}. "
         f"Drainage: {aggregated['drainage_condition']}. "
-        f"Analysed {frame_count} {'frames' if media_type == 'video' else 'image(s)'}."
+        f"Analysed {assessed} {'frames' if media_type == 'video' else 'image(s)'}, {unassessed} could not be assessed."
     )
