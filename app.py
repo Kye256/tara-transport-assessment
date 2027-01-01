@@ -985,7 +985,7 @@ def handle_dashcam_upload(contents, filename, road_data):
                 ),
             ], color="info")
             return ui, result
-        return dbc.Alert("Could not analyze the file.", color="warning"), None
+        return dbc.Alert(f"Could not analyse the file. {result['error']}", color="warning"), no_update
     except Exception as e:
         return dbc.Alert(f"Error: {str(e)}", color="danger"), None
     finally:
