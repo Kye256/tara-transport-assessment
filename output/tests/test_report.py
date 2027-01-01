@@ -1,4 +1,6 @@
 """The report states what was appraised, and its charts show every label."""
+import base64
+import io
 import re
 
 import plotly.graph_objects as go
@@ -126,3 +128,55 @@ def test_cashflow_legend_is_below_the_axis_title(cba):
     fig = charts.create_cashflow_chart(cba)
     assert fig.layout.legend.y <= -0.25
     assert fig.layout.margin.b >= 100
+
+
+# --- What the report says about sensitivity ---
+
+@pytest.fixture(scope="module", params=[3000, 300], ids=["viable", "not viable"])
+def tested(request):
+    return execute_tool("run_sensitivity", BASE | {"base_adt": request.param})["result"]
+
+
+def test_the_most_sensitive_variable_is_the_longest_bar_in_the_chart(text, tested):
+    top = charts.create_tornado_chart(tested).data[0].y[-1]
+    found = text(sensitivity_results=tested).replace("*", "")
+    assert f"Most sensitive variable: {top}" in " ".join(found.split())
+
+
+def test_a_project_that_starts_unviable_is_not_said_to_become_unviable(tested):
+    unviable = tested["base_case"]["npv"] <= 0
+    assert ("before any test" in tested["summary"]["risk_assessment"]) == unviable
+
+
+def test_the_base_case_row_says_whether_it_is_viable(tested):
+    row = next(line for line in generate_report_markdown(sensitivity_results=tested).splitlines() if "| Base Case" in line)
+    assert row.endswith("| Yes |" if tested["base_case"]["npv"] > 0 else "| No |")
+
+
+def test_a_change_in_growth_is_given_in_percentage_points(text, sensitivity):
+    values = {"switching_values": {"traffic_growth": -0.025}}
+    assert "-2.5% absolute" in " ".join(text(sensitivity_results=sensitivity | values).split())
+
+
+def test_the_next_step_names_the_ministry_that_now_runs_national_roads(text, cba):
+    found = " ".join(text(cba_results=cba).split())
+    assert "UNRA" not in found
+
+
+@pytest.mark.parametrize("source, words", [("video_pipeline", "Dashcam survey"), ("manual", "Entered by hand")])
+def test_the_report_says_where_the_condition_came_from(text, cba, source, words):
+    assert words in text(cba_results=cba, condition_data=VIDEO | {"source": source})
+
+
+def test_photos_are_this_surveys_own(monkeypatch):
+    """Frames used to come from a shared folder that holds whichever survey was analysed last."""
+    from PIL import Image
+    from fpdf import FPDF
+    picture = io.BytesIO()
+    Image.new("RGB", (8, 8), "red").save(picture, "JPEG")
+    shown = []
+    monkeypatch.setattr(FPDF, "image", lambda self, name, **kwargs: shown.append(name))
+    monkeypatch.setattr(report, "_pdf_embed_charts", lambda *a: None)
+    sections = [{"properties": {"representative_image": base64.b64encode(picture.getvalue()).decode()}}, {"properties": {}}]
+    generate_report_pdf(condition_data=VIDEO, video_data={"metadata": {"dataset_name": "x"}, "geojson": {"features": sections}})
+    assert [name.getvalue() for name in shown] == [picture.getvalue()]

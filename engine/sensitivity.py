@@ -112,7 +112,7 @@ def run_sensitivity_analysis(
         "single_variable": single_variable_results,
         "switching_values": switching_values,
         "scenarios": scenarios,
-        "summary": _build_summary(base_npv, switching_values, scenarios),
+        "summary": _build_summary(base_npv, single_variable_results, switching_values, scenarios),
     }
 
 
@@ -302,15 +302,16 @@ def _apply_value(base_inputs: dict, variable_name: str, value: float) -> dict:
 
 
 def _build_summary(
-    base_npv: float, switching_values: dict, scenarios: dict
+    base_npv: float, single_variable: dict, switching_values: dict, scenarios: dict
 ) -> dict:
-    """Build a human-readable summary of sensitivity results."""
-    most_sensitive = None
-    min_sv = float("inf")
-    for var, sv in switching_values.items():
-        if abs(sv) < min_sv:
-            min_sv = abs(sv)
-            most_sensitive = var
+    """
+    Build a human-readable summary of sensitivity results.
+
+    The most sensitive variable is the one whose tests move NPV furthest, as in the tornado chart.
+    """
+    swings = {var: max(r["npv"] for r in tests) - min(r["npv"] for r in tests)
+              for var, tests in single_variable.items() if tests}
+    most_sensitive = max(swings, key=swings.get) if swings else None
 
     worst_viable = all(
         s.get("viable", False)
@@ -323,7 +324,9 @@ def _build_summary(
         "most_sensitive_switching_value": switching_values.get(most_sensitive) if most_sensitive else None,
         "viable_under_all_scenarios": worst_viable,
         "risk_assessment": (
-            "LOW RISK: Project is viable under all tested scenarios."
+            "NOT VIABLE: The project is not viable on the values entered, before any test."
+            if base_npv <= 0
+            else "LOW RISK: Project is viable under all tested scenarios."
             if worst_viable
             else "MODERATE/HIGH RISK: Project becomes non-viable under some scenarios."
         ),

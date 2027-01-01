@@ -14,3 +14,12 @@ jobs:
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: python tools/verify.py --stage 13
       - run: python -m pytest -q --import-mode=importlib engine/tests agent/tests output/tests video/test_vision_fallback.py video/test_track_limits.py
+  screens:
+    runs-on: ubuntu-latest  # has Google Chrome installed
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: python -m pytest -q --import-mode=importlib browser_tests
