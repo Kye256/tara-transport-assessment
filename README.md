@@ -3,7 +3,7 @@
 🏆 **Winner — "Keep Thinking" Prize, Anthropic Claude Code Hackathon 2026**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
-[![Built with Claude](https://img.shields.io/badge/Built%20with-Claude%20Opus%204.6-blueviolet)](https://www.anthropic.com)
+[![Built with Claude](https://img.shields.io/badge/Built%20with-Claude-blueviolet)](https://www.anthropic.com)
 [![Python](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://python.org)
 [![Dash](https://img.shields.io/badge/Framework-Dash-00cc96.svg)](https://dash.plotly.com)
 

@@ -22,6 +22,10 @@ from video.intervention import recommend_interventions_for_route
 from video.equity import generate_equity_narrative, generate_equity_narrative_mock
 
 
+# Saved results without this mark counted road before the first and after the last rated frame.
+LENGTH_BASIS = "rated_frames"
+
+
 # ── Cache helpers ──────────────────────────────────────────────────
 
 
@@ -165,6 +169,11 @@ def run_pipeline(
                     section_features = cached_result.get("geojson", {}).get("features", [])
                     cached_result["equity_narrative"] = (
                         f"{NARRATIVE_UNAVAILABLE}: this cached run predates the equity narrative"
+                    )
+                if cached_result.get("metadata", {}).get("length_basis") != LENGTH_BASIS:
+                    cached_result.setdefault("warnings", []).append(
+                        "This saved result was made before the road length was corrected. "
+                        "Its length and cost are too high. Run the analysis again for correct figures."
                     )
                 sections_count = cached_result.get("metadata", {}).get("sections_count", "?")
                 progress(7, f"Loaded from cache — {sections_count} sections")
@@ -317,6 +326,31 @@ def run_pipeline(
         geo_count = sum(1 for f in frames if f.get("lat") is not None)
         print(f"  \u2192 {geo_count} frames geo-tagged")
 
+        # A frame with no place on the track cannot be mapped or measured, so it is not sent for rating.
+        for clip_filename, clip_frames in clips.items():
+            name = clip_filename or os.path.basename(video_path)
+            if clip_frames[0].get("video_start_time") is None and (len(clips) > 1 or video_start_time is None):
+                warnings.append(
+                    f"Clip '{name}' has no start time in its name, so its start was assumed. "
+                    "Its position, length and cost may be wrong."
+                )
+            lost = sum(1 for f in clip_frames if f.get("lat") is None)
+            if lost:
+                warnings.append(
+                    f"{lost} of {len(clip_frames)} frames in clip '{name}' were taken when the GPS track has no "
+                    "position. They were left out."
+                )
+        if not geo_count:
+            return {
+                "error": True,
+                "message": (
+                    "No frame could be placed on the GPS track, so nothing was rated. "
+                    "Check that the video and the GPS track are from the same trip and that the camera clock was right."
+                ),
+                "warnings": warnings,
+            }
+        frames = [f for f in frames if f.get("lat") is not None]
+
         # --- Stage 4: Assess road condition ---
         # Distance-based frame selection (new) vs legacy time-based
         if use_distance_mode:
@@ -349,7 +383,7 @@ def run_pipeline(
 
         # --- Stage 5: Generate outputs ---
         n_sections = summary.get("total_frames_assessed", 0)
-        progress(5, f"Building condition map... ({n_sections} assessed, {total_dist_km:.1f}km)")
+        progress(5, f"Building condition map... ({n_sections} frames assessed)")
 
         geojson = frames_to_condition_geojson(
             assessed_frames,
@@ -359,7 +393,8 @@ def run_pipeline(
         )
         print(f"  \u2192 GeoJSON with {len(geojson['features'])} sections")
         point_geojson = frames_to_geojson(assessed_frames)
-        panel_data = build_condition_summary_panel(summary, total_distance_km=total_dist_km)
+        rated_km = sum(feat["properties"]["length_km"] for feat in geojson["features"])
+        panel_data = build_condition_summary_panel(summary, total_distance_km=rated_km)
 
         # --- Stage 6: Recommend interventions ---
         progress(6, "Recommending interventions...")
@@ -418,7 +453,7 @@ def run_pipeline(
         gpx_label = os.path.basename(gpx_path)
         n_sections_final = len(geojson["features"])
 
-        progress(7, f"Complete \u2713 \u2014 {n_sections_final} sections, {total_dist_km:.1f}km, est. cost ${total_intervention_cost:,.0f}")
+        progress(7, f"Complete \u2713 \u2014 {n_sections_final} sections, {rated_km:.1f}km, est. cost ${total_intervention_cost:,.0f}")
 
         result_dict = {
             "frames": assessed_frames,
@@ -437,7 +472,9 @@ def run_pipeline(
                 "total_frames_extracted": len(frames),
                 "frames_sent_to_vision": summary["total_frames_assessed"],
                 "frame_interval_meters": effective_interval_meters if use_distance_mode else None,
-                "total_distance_km": round(total_dist_km, 2),
+                "total_distance_km": round(rated_km, 2),
+                "length_basis": LENGTH_BASIS,
+                "gps_track_km": round(total_dist_km, 2),
                 "sections_count": n_sections_final,
                 "processing_time_seconds": round(elapsed, 1),
                 "model_used": "mock" if use_mock else LEGACY_VISION_MODEL,

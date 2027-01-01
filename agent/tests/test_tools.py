@@ -1,5 +1,7 @@
 """The chat agent's tools say what was assumed and what is missing. No call is made."""
 
+import pytest
+
 from agent.tools import TOOL_DEFINITIONS, execute_tool
 
 ROAD = {"road_length_km": 10, "construction_cost_total": 8_000_000, "base_adt": 3000}
@@ -23,3 +25,24 @@ def test_equity_without_a_facility_search_is_an_error():
     assert "facilities" in execute_tool("calculate_equity", {"road_data": {"total_length_km": 10}})["error"]
     tool = next(t for t in TOOL_DEFINITIONS if t["name"] == "calculate_equity")
     assert "facilities_data" in tool["input_schema"]["required"]
+
+
+def test_sensitivity_uses_the_requested_discount_rate():
+    """The chat's sensitivity base case is the appraisal it follows."""
+    inputs = {"base_adt": 3000, "growth_rate": 0.035, "road_length_km": 10, "construction_cost_total": 8e6,
+              "construction_years": 3, "discount_rate": 0.10}
+    appraisal = execute_tool("run_cba", inputs)["_full_result"]
+    sensitivity = execute_tool("run_sensitivity", inputs)
+    assert sensitivity["result"]["base_case"]["npv"] == pytest.approx(appraisal["npv"])
+    assert "assumed" not in sensitivity["summary"]
+
+
+def test_sensitivity_says_when_it_assumed_the_discount_rate():
+    found = execute_tool("run_sensitivity", {"base_adt": 3000, "road_length_km": 10, "construction_cost_total": 8e6})
+    assert "discount rate 12.0%" in found["summary"]
+    assert "traffic growth" in found["summary"]
+
+
+def test_sensitivity_tool_offers_the_discount_rate():
+    tool = next(t for t in TOOL_DEFINITIONS if t["name"] == "run_sensitivity")
+    assert "discount_rate" in tool["input_schema"]["properties"]

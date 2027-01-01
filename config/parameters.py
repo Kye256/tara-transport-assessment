@@ -195,6 +195,11 @@ NARRATIVE_MODEL = "claude-sonnet-5-5"
 NARRATIVE_UNAVAILABLE = "Narrative unavailable"
 
 
+# Video analysis (video/): where a frame may be placed on the GPS track. Judgement, not from a standard.
+VIDEO_GPS_TOLERANCE_S = 5.0       # a frame this close in time to a track point may take that point's position
+VIDEO_GPS_MAX_GAP_S = 60.0        # positions are not interpolated across a longer hole in the track
+VIDEO_MAX_RATED_GAP_S = 60.0      # two sections further apart than this in time do not meet: the road between was not filmed
+
 # Clock sync (condition/clock.py): camera clock measured against GPS speed
 CLOCK_HZ = 10.0                  # yaw and GPS heading rate are compared on a grid of this many samples a second
 CLOCK_SEARCH_S = 120.0           # offsets searched: plus or minus this many seconds

@@ -521,7 +521,7 @@ app.layout = html.Div([
             html.Span("TARA", className="tara-wordmark"),
             html.Span("Transport Appraisal & Risk Analysis", className="tara-subtitle d-none d-md-inline"),
         ]),
-        html.Span("Built with Claude Opus 4.6", className="tara-badge d-none d-md-inline"),
+        html.Span("Built with Claude", className="tara-badge d-none d-md-inline"),
     ], className="tara-header"),
 
     # Two-panel layout
@@ -1230,9 +1230,11 @@ def run_video_pipeline(n_clicks, force_reanalyse, video_path_input, gpx_path_inp
                 html.Br(),
                 html.Small(
                     f"{metadata.get('total_distance_km', '?')} km analysed in "
-                    f"{metadata.get('processing_time_sec', '?')}s"
+                    f"{metadata.get('processing_time_seconds', '?')}s"
                 ),
             ], color="success", className="py-2"),
+            dbc.Alert([html.Div(w) for w in result["warnings"]], color="warning", className="py-2")
+            if result.get("warnings") else None,
             html.Div([
                 _metric_card("Avg IRI", f"{summary.get('average_iri', '?')} m/km", "info"),
                 _metric_card("Surface", summary.get("dominant_surface", "?").title(), "primary"),
