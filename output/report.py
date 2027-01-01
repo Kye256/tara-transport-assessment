@@ -16,6 +16,7 @@ from output.charts import (
     create_traffic_growth_chart,
     create_cashflow_chart,
     create_scenario_chart,
+    format_switching_value,
     format_variable_name,
 )
 
@@ -454,10 +455,7 @@ def _section_sensitivity_analysis(sensitivity_results) -> str:
         lines.append("| Variable | Switching Value |")
         lines.append("|----------|----------------|")
         for var, val in sv.items():
-            if var == "traffic_growth":
-                lines.append(f"| {var.replace('_', ' ').title()} | {val:+.1%} absolute |")
-            else:
-                lines.append(f"| {var.replace('_', ' ').title()} | {val:+.0%} |")
+            lines.append(f"| {format_variable_name(var)} | {format_switching_value(var, val)} |")
 
     scenarios = sensitivity_results.get("scenarios", {})
     if scenarios:
@@ -939,8 +937,7 @@ def _pdf_sensitivity_analysis(pdf, sensitivity_results):
         widths = [55, 50]
         _pdf_table_row(pdf, ["Variable", "Switching Value"], widths, bold=True)
         for var, val in sv.items():
-            _pdf_table_row(pdf, [var.replace("_", " ").title(),
-                                 f"{val:+.1%} absolute" if var == "traffic_growth" else f"{val:+.0%}"], widths)
+            _pdf_table_row(pdf, [format_variable_name(var), format_switching_value(var, val)], widths)
 
     pdf.cell(0, 5, "", ln=True)
     _pdf_paragraph(pdf, f"Risk: {summary.get('risk_assessment', 'N/A')}")

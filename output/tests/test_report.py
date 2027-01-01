@@ -155,7 +155,7 @@ def test_the_base_case_row_says_whether_it_is_viable(tested):
 
 def test_a_change_in_growth_is_given_in_percentage_points(text, sensitivity):
     values = {"switching_values": {"traffic_growth": -0.025}}
-    assert "-2.5% absolute" in " ".join(text(sensitivity_results=sensitivity | values).split())
+    assert "-2.5 percentage points" in " ".join(text(sensitivity_results=sensitivity | values).split())
 
 
 def test_the_next_step_names_the_ministry_that_now_runs_national_roads(text, cba):
