@@ -112,21 +112,13 @@ def run_cba(
         )
     _check_forecast(traffic_forecast)
 
-    # Apply defaults
-    voc_wo = voc_without or VOC_RATES["without_project"]
-    voc_w = voc_with or VOC_RATES["with_project"]
-    vot_wo = vot_without or VOT_RATES["without_project"]
-    vot_w = vot_with or VOT_RATES["with_project"]
-    acc_wo = accident_without or ACCIDENT_RATES["without_project"]
-    acc_w = accident_with or ACCIDENT_RATES["with_project"]
+    savings = {  # USD saved per vehicle-km, by vehicle class
+        "voc_savings": _saving("voc", VOC_RATES, voc_without, voc_with),
+        "vot_savings": _saving("vot", VOT_RATES, vot_without, vot_with),
+        "accident_savings": _saving("accident", ACCIDENT_RATES, accident_without, accident_with),
+    }
     maint_wo = maintenance_without or MAINTENANCE_COSTS["without_project"]
     maint_w = maintenance_with or MAINTENANCE_COSTS["with_project"]
-
-    for name, rates in (
-        ("voc_without", voc_wo), ("voc_with", voc_w), ("vot_without", vot_wo), ("vot_with", vot_w),
-        ("accident_without", acc_wo), ("accident_with", acc_w),
-    ):
-        require_rates(name, rates)
     for name in ("routine_annual", "periodic"):
         require_number(f"maintenance_with[{name}]", maint_w.get(name), at_least=0)
     require_years("maintenance_with[periodic_frequency_years]", maint_w.get("periodic_frequency_years"))
@@ -161,47 +153,9 @@ def run_cba(
 
         total_cost = construction_cost_year + net_maintenance
 
-        # --- BENEFITS ---
-        benefits_voc = 0.0
-        benefits_vot = 0.0
-        benefits_accident = 0.0
-        benefits_generated = 0.0
-
-        if not is_construction:
-            # User benefits for normal traffic (per vehicle class)
-            for vc in VEHICLE_CLASSES:
-                share = traffic_forecast["vehicle_split"].get(vc, 0)
-                normal_adt = year_data["normal_adt"] * share
-                normal_annual_vkm = normal_adt * road_length_km * 365
-
-                # VOC savings
-                voc_saving_per_vkm = voc_wo[vc] - voc_w[vc]
-                benefits_voc += normal_annual_vkm * voc_saving_per_vkm
-
-                # VoT savings
-                vot_saving_per_vkm = vot_wo[vc] - vot_w[vc]
-                benefits_vot += normal_annual_vkm * vot_saving_per_vkm
-
-                # Accident savings
-                acc_saving_per_vkm = acc_wo[vc] - acc_w[vc]
-                benefits_accident += normal_annual_vkm * acc_saving_per_vkm
-
-            # Generated traffic benefits (rule of half)
-            if include_generated_traffic and year_data["generated_adt"] > 0:
-                for vc in VEHICLE_CLASSES:
-                    share = traffic_forecast["vehicle_split"].get(vc, 0)
-                    gen_adt = year_data["generated_adt"] * share
-                    gen_annual_vkm = gen_adt * road_length_km * 365
-
-                    total_saving_per_vkm = (
-                        (voc_wo[vc] - voc_w[vc])
-                        + (vot_wo[vc] - vot_w[vc])
-                        + (acc_wo[vc] - acc_w[vc])
-                    )
-                    # Rule of half: generated traffic benefits = 50% of saving
-                    benefits_generated += gen_annual_vkm * total_saving_per_vkm * 0.5
-
-        total_benefits = benefits_voc + benefits_vot + benefits_accident + benefits_generated
+        benefits = _road_user_benefits(
+            year_data, traffic_forecast["vehicle_split"], savings, road_length_km, include_generated_traffic)
+        total_benefits = sum(benefits.values())
 
         # Residual value in final year
         residual_value = 0.0
@@ -220,10 +174,7 @@ def run_cba(
                 "total": round(total_cost, 0),
             },
             "benefits": {
-                "voc_savings": round(benefits_voc, 0),
-                "vot_savings": round(benefits_vot, 0),
-                "accident_savings": round(benefits_accident, 0),
-                "generated_traffic": round(benefits_generated, 0),
+                **{name: round(usd, 0) for name, usd in benefits.items()},
                 "residual_value": round(residual_value, 0),
                 "total": round(total_benefits + residual_value, 0),
             },
@@ -272,6 +223,46 @@ def run_cba(
             "recommendation": _get_recommendation(npv, eirr, bcr, discount_rate),
         },
     }
+
+
+def _saving(
+    name: str, standard: dict[str, dict[str, float]],
+    without: Optional[dict[str, float]], with_project: Optional[dict[str, float]],
+) -> dict[str, float]:
+    """USD a vehicle-km that the project saves each vehicle class; standard rates stand in for ones not given."""
+    without = without or standard["without_project"]
+    with_project = with_project or standard["with_project"]
+    require_rates(f"{name}_without", without)
+    require_rates(f"{name}_with", with_project)
+    return {vc: without[vc] - with_project[vc] for vc in VEHICLE_CLASSES}
+
+
+def _road_user_benefits(
+    year_data: dict, vehicle_split: dict[str, float], savings: dict[str, dict[str, float]],
+    road_length_km: float, include_generated_traffic: bool,
+) -> dict[str, float]:
+    """
+    What road users save in one year, in USD; nothing while the road is being built.
+
+    Args:
+        year_data: One year of the traffic forecast
+        vehicle_split: Share of traffic by vehicle class
+        savings: USD saved per vehicle-km by vehicle class, for operating cost, time and accidents
+        road_length_km: Road length in km
+        include_generated_traffic: Whether new trips count, at half the saving (the rule of half)
+    """
+    benefits = dict.fromkeys((*savings, "generated_traffic"), 0.0)
+    if year_data["is_construction"]:
+        return benefits
+    for vc in VEHICLE_CLASSES:
+        share = vehicle_split.get(vc, 0)
+        normal_vkm = year_data["normal_adt"] * share * road_length_km * 365
+        for name, saving in savings.items():
+            benefits[name] += normal_vkm * saving[vc]
+        if include_generated_traffic:
+            generated_vkm = year_data["generated_adt"] * share * road_length_km * 365
+            benefits["generated_traffic"] += generated_vkm * sum(saving[vc] for saving in savings.values()) * 0.5
+    return benefits
 
 
 def construction_phasing_for(construction_years: int) -> dict[int, float]:
