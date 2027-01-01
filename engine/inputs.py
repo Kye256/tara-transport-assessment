@@ -76,6 +76,7 @@ def appraisal_inputs(
     repair_per_km: Optional[float],
     repair_year: Optional[int],
     repair_every_years: Optional[int],
+    road_type: Optional[str],
 ) -> dict:
     """
     Arguments for engine.cba.run_cba from what the form holds.
@@ -102,6 +103,7 @@ def appraisal_inputs(
         "discount rate": discount_rate_pct,
         "analysis period": analysis_period,
         "base year": base_year,
+        "lanes of the finished road": road_type,
         "old road's routine upkeep": old_road_routine,
         "road length (select a road or analyse a survey video)": road_length,
     }
@@ -122,6 +124,7 @@ def appraisal_inputs(
         "discount_rate": discount_rate_pct / 100.0,
         "analysis_period": analysis_period,
         "base_year": base_year,
+        "road_type": road_type,
         "vehicle_split": {vc: share / total_share for vc, share in shares.items()},
         "maintenance_without": old_road_upkeep(old_road_routine, repair_per_km, repair_year, repair_every_years),
     }

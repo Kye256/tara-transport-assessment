@@ -124,6 +124,7 @@ ECONOMIC_CONVERSION = {
 }
 
 # Road capacity defaults (vehicles/day)
+ROAD_TYPE_LABELS = {"two_lane_paved": "Two lanes", "dual_carriageway": "Dual carriageway"}  # as the Costs step asks
 ROAD_CAPACITY = {
     "single_lane_gravel": 1000,
     "two_lane_gravel": 3000,

@@ -30,6 +30,8 @@ from config.parameters import (
     VEHICLE_CLASS_LABELS,
     CONSTRUCTION_COST_BENCHMARKS,
     MAINTENANCE_COSTS,
+    ROAD_CAPACITY,
+    ROAD_TYPE_LABELS,
     SENSITIVITY_VARIABLES,
 )
 from engine.inputs import (
@@ -414,6 +416,15 @@ def build_step4():
                 dbc.Label("Base Year"),
                 dbc.Input(id="base-year-input", type="number",
                           value=BASE_YEAR, min=2020, max=2035, step=1),
+            ], md=6),
+        ], className="mb-3"),
+        dbc.Row([
+            dbc.Col([
+                dbc.Label("Lanes of the finished road"),
+                dbc.Select(id="road-type-select", value="two_lane_paved", options=[
+                    {"label": f"{label} (up to {ROAD_CAPACITY[name]:,} vehicles a day)", "value": name}
+                    for name, label in ROAD_TYPE_LABELS.items()]),
+                html.Small("No benefit is counted for traffic above this.", className="tara-helper-text"),
             ], md=6),
         ], className="mb-3"),
         html.H6("The old road if nothing is built", className="tara-heading"),
@@ -1573,6 +1584,7 @@ def show_class_traffic(adt: float | None, shares: list[float | None]) -> list[st
     Input("discount-rate-input", "value"),
     Input("analysis-period-input", "value"),
     Input("base-year-input", "value"),
+    Input("road-type-select", "value"),
     Input("old-road-routine-input", "value"),
     Input("old-road-repair-input", "value"),
     Input("old-road-repair-year-input", "value"),
@@ -1611,6 +1623,7 @@ def clear_old_results(*_changed: object) -> tuple:
     State("old-road-repair-year-input", "value"),
     State("old-road-repair-every-input", "value"),
     State("video-condition-store", "data"),
+    State("road-type-select", "value"),
     prevent_initial_call=True,
 )
 def run_cba_callback(
@@ -1619,7 +1632,7 @@ def run_cba_callback(
     total_cost, construction_years,
     discount_rate_pct, analysis_period, base_year,
     old_road_routine, repair_per_km, repair_year, repair_every_years,
-    video_data,
+    video_data, road_type,
 ):
     from engine.cba import run_cba
     from engine.equity import calculate_equity_score
@@ -1631,7 +1644,7 @@ def run_cba_callback(
             construction_years=construction_years, discount_rate_pct=discount_rate_pct,
             analysis_period=analysis_period, base_year=base_year,
             old_road_routine=old_road_routine, repair_per_km=repair_per_km, repair_year=repair_year,
-            repair_every_years=repair_every_years,
+            repair_every_years=repair_every_years, road_type=road_type,
         )
     except ValueError as e:
         return (
