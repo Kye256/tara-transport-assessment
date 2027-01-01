@@ -2,7 +2,28 @@
 
 from typing import Optional, Sequence
 
-from config.parameters import VEHICLE_CLASSES
+from config.parameters import VEHICLE_CLASSES, VOC_RATES
+
+# Surface names in the road records, as the form's choices. "Unsealed" is left out: it may be gravel or earth.
+RECORDED_SURFACES = {
+    "asphalt": "asphalt", "paved": "asphalt", "bituminous": "asphalt", "concrete": "concrete", "gravel": "gravel",
+    "compacted": "compacted", "earth": "earth", "dirt": "earth", "sand": "earth", "ground": "earth",
+}
+SMOOTH_IRI = 4.0  # m/km; at or below this the project saves no operating cost
+ROUGH_IRI = 14.0  # m/km; the standard costs without the project assume a road this rough
+
+
+def surface_from_record(surface_types: Sequence[str]) -> Optional[str]:
+    """The form's surface for a road record, or None when it is unknown, unclear or mixed."""
+    surfaces = {RECORDED_SURFACES.get(name.strip().lower()) for name in surface_types or []}
+    return surfaces.pop() if len(surfaces) == 1 else None
+
+
+def voc_without_project(iri: float) -> dict[str, float]:
+    """Operating cost per vehicle-km on the road as it is, scaled by roughness (m/km) between smooth and rough."""
+    share = max(0.0, min(1.0, (iri - SMOOTH_IRI) / (ROUGH_IRI - SMOOTH_IRI)))
+    smooth, rough = VOC_RATES["with_project"], VOC_RATES["without_project"]
+    return {vc: smooth[vc] + share * (rough[vc] - smooth[vc]) for vc in rough}
 
 
 def known_road_length_km(road_data: Optional[dict], video_data: Optional[dict]) -> Optional[float]:
