@@ -26,7 +26,6 @@ TOOL_LABELS = {
     "validate_inputs": "Validating inputs",
     "calculate_equity": "Calculating equity score",
     "generate_report": "Generating report",
-    "analyze_dashcam": "Analysing road condition",
 }
 
 
@@ -60,8 +59,6 @@ def _tool_input_summary(tool_name: str, tool_input: dict) -> str:
         detail = ""
     elif tool_name == "generate_report":
         detail = ""
-    elif tool_name == "analyze_dashcam":
-        detail = ""
     else:
         detail = ""
 
@@ -85,7 +82,6 @@ def create_agent() -> dict:
         "cba_results": None,
         "sensitivity_results": None,
         "equity_results": None,
-        "condition_data": None,
         "report_pdf": None,
         "maps": [],
     }
@@ -180,9 +176,6 @@ def process_message_sync(
                         tool_input["_cba_results"] = agent_state.get("cba_results")
                         tool_input["_sensitivity_results"] = agent_state.get("sensitivity_results")
                         tool_input["_equity_results"] = agent_state.get("equity_results")
-                        tool_input["_condition_data"] = agent_state.get("condition_data")
-                    elif tool_name == "analyze_dashcam":
-                        tool_input["_road_data"] = agent_state.get("road_data")
 
                     # Execute the tool
                     _emit(on_progress, "tool_start", {
@@ -268,9 +261,6 @@ def _update_agent_state(agent_state: dict, tool_name: str, result: dict) -> None
 
     elif tool_name == "calculate_equity" and "_equity_results" in result:
         agent_state["equity_results"] = result["_equity_results"]
-
-    elif tool_name == "analyze_dashcam" and "_condition_data" in result:
-        agent_state["condition_data"] = result["_condition_data"]
 
     elif tool_name == "generate_report" and "_report_data" in result:
         report_data = result["_report_data"]

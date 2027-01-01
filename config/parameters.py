@@ -186,12 +186,6 @@ VEHICLE_SPEED_PAVED_KMH = 70
 LEGACY_VISION_MODEL = "claude-opus-4-6"
 NARRATIVE_MODEL = "claude-sonnet-5-5"
 NARRATIVE_UNAVAILABLE = "Narrative unavailable"
-# Single photos and short videos uploaded to the app (skills/dashcam.py). Retirement dates:
-# https://platform.claude.com/docs/en/about-claude/model-deprecations
-# It must be a high-resolution model (Claude 4.7 or later), so pictures are not shrunk before it sees them.
-PHOTO_VISION_MODEL = "claude-sonnet-5-6"
-PHOTO_MAX_TOKENS = 16_000        # includes the model's thinking, which cannot be switched off
-PHOTO_MAX_FAILED_SHARE = 0.2     # more unassessed pictures than this share and no result is given
 
 
 # Clock sync (condition/clock.py): camera clock measured against GPS speed

@@ -35,7 +35,7 @@ def generate_report_markdown(
         cba_results: Output from run_cba()
         sensitivity_results: Output from run_sensitivity_analysis()
         equity_results: Output from calculate_equity_score()
-        condition_data: Output from analyze_dashcam_media()
+        condition_data: Road condition entered by hand or from the video pipeline
 
     Returns:
         Markdown report string

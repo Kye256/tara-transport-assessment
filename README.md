@@ -111,8 +111,7 @@ tara-transport-assessment/
 │   ├── osm_lookup.py       # OpenStreetMap road search
 │   ├── osm_facilities.py   # Nearby facilities (health, education, markets)
 │   ├── worldpop.py         # Population data from WorldPop
-│   ├── kontur_population.py# Kontur population grid
-│   └── dashcam.py          # Dashcam image analysis
+│   └── kontur_population.py# Kontur population grid
 ├── engine/                 # Analysis modules
 │   ├── cba.py              # Cost-benefit analysis (NPV, EIRR, BCR, FYRR)
 │   ├── traffic.py          # Traffic forecasting (per-vehicle-class)
