@@ -17,7 +17,7 @@ fallback to other files.
 | File (under `data/`) | Used by | How it is made | Source | Licence status |
 |---|---|---|---|---|
 | `uganda_roads_unra.geojson` | `skills/road_database.py` (road dropdown, agent road search) | Supplied file; no build script in this repo yet | Uganda National Roads Authority (UNRA) national road network, 883 links | Unclear. No open licence found. Treat as not redistributable until UNRA confirms terms. |
-| `uganda_health_facilities.geojson` | `skills/osm_facilities.py` (equity, map) | `scripts/prepare_facilities.py` | OpenStreetMap POIs via the Geofabrik Uganda free shapefile (2026-03-31 extract) | OSM data is under the ODbL 1.0. Redistribution is allowed with attribution, but a derived database must stay under the ODbL (share-alike), which does not fit Apache 2.0, so it is kept out. |
+| `uganda_health_facilities.geojson` | `skills/osm_facilities.py` (equity, map) | `scripts/prepare_facilities.py` | OpenStreetMap POIs via the Geofabrik Uganda free shapefile (2026-03-31 extract) | OSM data is under the ODbL 1.0. Redistribution is allowed with attribution, but a derived database must stay under the ODbL (share-alike), which does not fit this repository's licence, so it is kept out. |
 | `uganda_schools.geojson` | `skills/osm_facilities.py` | `scripts/prepare_facilities.py` | as above | as above (ODbL) |
 | `uganda_water_points.geojson` | `skills/osm_facilities.py` | `scripts/prepare_facilities.py` | as above | as above (ODbL) |
 | `uganda_markets.geojson` | `skills/osm_facilities.py` | `scripts/prepare_facilities.py` | Uganda Bureau of Statistics (UBOS) Trading Centres, 2018 | Unclear. Public access, but no licence text found. Treat as not redistributable. |

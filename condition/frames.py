@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import math
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -150,6 +151,31 @@ def _write(path: Path, image: np.ndarray, image_format: str) -> None:
         raise OSError(f"frames: could not write {path}")
 
 
+def _candidates(cap: cv2.VideoCapture, clip: Clip, second: float) -> Iterator[tuple[float, np.ndarray]]:
+    """The frames around one moment of a clip, each with its clip time.
+
+    Jumping to a position is the slow part, because the decoder starts again from
+    the last key frame. So it jumps once, then reads forward to the later frames.
+    """
+    at = None  # number of the frame read next, or None when that is not known
+    held = None  # the last frame read, with its number: at a low frame rate two moments can share a frame
+    for d in CANDIDATE_OFFSETS_S:
+        t = second + d
+        if t < 0 or t > clip.duration_s - 1.0 / clip.fps:
+            continue
+        wanted = int(t * clip.fps + 0.5)  # the frame OpenCV gives for a jump to t
+        if held is None or held[0] != wanted:
+            if at is None or at > wanted:
+                cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000.0)
+                at = wanted
+            while at < wanted and cap.grab():
+                at += 1
+            ok, frame = cap.read() if at == wanted else (False, None)
+            at, held = (wanted + 1, (wanted, frame)) if ok else (None, None)
+        if held is not None:
+            yield t, held[1]
+
+
 def extract_pass(
     pass_id: str, clips: list[Clip], targets: list[Target], crop: Crop | None,
     out_dir: Path, section_length_m: float, line: Centreline, image_format: str = "jpg",
@@ -160,7 +186,7 @@ def extract_pass(
     view under ``views/``. Returns one row per target, including the targets that
     got no frame, so coverage gaps are always explicit.
     """
-    rows, caps = [], {}
+    rows, cap, opened = [], None, None
     lat, lon = line.locate([tg.chainage_m for tg in targets])
     try:
         for k, tg in enumerate(targets):
@@ -179,16 +205,12 @@ def extract_pass(
             clip = next((c for c in clips if c.start_utc <= tg.time_utc <= c.end_utc - 1.0 / c.fps), None)
             if clip is None:
                 continue
-            cap = caps.get(clip.path) or caps.setdefault(clip.path, cv2.VideoCapture(clip.path))
+            if opened != clip.path:  # one clip open at a time: each holds about 28 MB
+                if cap is not None:
+                    cap.release()
+                cap, opened = cv2.VideoCapture(clip.path), clip.path
             best = None
-            for d in CANDIDATE_OFFSETS_S:
-                ct = tg.time_utc - clip.start_utc + d
-                if ct < 0 or ct > clip.duration_s - 1.0 / clip.fps:
-                    continue
-                cap.set(cv2.CAP_PROP_POS_MSEC, ct * 1000.0)
-                ok, frame = cap.read()
-                if not ok:
-                    continue
+            for ct, frame in _candidates(cap, clip, tg.time_utc - clip.start_utc):
                 s = sharpness(carriageway_view(frame, crop))
                 if best is None or s > best[0]:
                     best = (s, ct, frame)
@@ -214,7 +236,7 @@ def extract_pass(
                 "view_sha256": hashlib.sha256((out_dir / view_path).read_bytes()).hexdigest(),
             })
     finally:
-        for cap in caps.values():
+        if cap is not None:
             cap.release()
     return rows
 

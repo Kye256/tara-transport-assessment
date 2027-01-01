@@ -1,6 +1,7 @@
 """Claude Vision road condition assessment."""
 
 from config.parameters import LEGACY_VISION_MODEL, VISION_MAX_TOKENS
+from collections import Counter
 import base64
 import json
 import random
@@ -28,6 +29,15 @@ Activity profile guidance:
 - vehicles_observed: What vehicle types are visible? boda_bodas = motorcycle taxis (very common in Uganda). Look at the MIX — a road dominated by boda-bodas and pedestrians serves different users than one dominated by trucks and cars.
 - facilities_visible: List ALL facility types you can see or identify from signs. Include shops, market_stalls, school, church, mosque, health_facility, fuel_station. Report "none" if no facilities visible.
 - nmt_infrastructure: Is there a footpath/sidewalk alongside the road? Is the road shoulder wide and smooth enough for pedestrians to walk on safely? Are pedestrians walking ON the carriageway (the road surface where vehicles drive)?"""
+
+CONDITION_ORDER = ("good", "fair", "poor", "bad")  # best to worst
+
+
+def most_common_condition(ratings: list[str]) -> str:
+    """The most common condition rating; a tie goes to the worse one."""
+    counts = Counter(ratings)
+    return max(counts, key=lambda c: (counts[c], CONDITION_ORDER.index(c) if c in CONDITION_ORDER else -1))
+
 
 DEFAULT_ASSESSMENT = {
     "surface_type": "unknown",
@@ -236,7 +246,6 @@ def assess_road(
             if d != "none":
                 all_distress.add(d)
 
-    from collections import Counter
     condition_counts = dict(Counter(conditions))
     surface_counts = Counter(surfaces)
 
@@ -246,7 +255,7 @@ def assess_road(
         "condition_distribution": condition_counts,
         "average_iri": round(sum(iris) / len(iris), 1) if iris else None,
         "dominant_surface": surface_counts.most_common(1)[0][0] if surface_counts else "unknown",
-        "dominant_condition": Counter(conditions).most_common(1)[0][0] if conditions else "unknown",
+        "dominant_condition": most_common_condition(conditions) if conditions else "unknown",
         "distress_types_found": sorted(all_distress),
     }
 
