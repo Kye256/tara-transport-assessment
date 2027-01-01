@@ -182,6 +182,12 @@ def process_message_sync(
                         tool_input["_sensitivity_results"] = agent_state.get("sensitivity_results")
                         tool_input["_equity_results"] = agent_state.get("equity_results")
 
+                    # Claude was sent a shortened copy of these; the map and the score need the whole of them
+                    if tool_name in ("create_map", "calculate_equity"):
+                        for key in ("road_data", "facilities_data"):
+                            if agent_state.get(key):
+                                tool_input[key] = agent_state[key]
+
                     # Execute the tool
                     _emit(on_progress, "tool_start", {
                         "tool": tool_name,
@@ -254,6 +260,9 @@ def _extract_text(content: list) -> str:
 def _update_agent_state(agent_state: dict, tool_name: str, result: dict) -> None:
     """Update agent state with key data from tool results."""
     if tool_name == "search_road" and "_road_data" in result:
+        if (agent_state.get("road_data") or {}).get("name") != result["_road_data"]["name"]:
+            for key in ("facilities_data", "cba_results", "sensitivity_results", "equity_results"):
+                agent_state[key] = None  # these belong to the road before
         agent_state["road_data"] = result["_road_data"]
 
     elif tool_name == "find_facilities" and "_facilities_data" in result:

@@ -52,3 +52,13 @@ def test_narrative_text_skips_thinking_blocks():
     assert narrative_text(r) == "The road was fair."
     with pytest.raises(RuntimeError):
         narrative_text(_resp({"type": "thinking", "thinking": ""}))
+
+
+def test_the_condition_write_up_gets_the_scale_the_frames_were_rated_on():
+    from video.vision_assess import IRI_SCALE, VISION_PROMPT
+    sent = {}
+    client = SimpleNamespace(messages=SimpleNamespace(create=lambda **request: sent.update(request) or _resp({"type": "text", "text": "ok"})))
+    generate_condition_narrative({"average_iri": 4.2, "dominant_surface": "paved"}, client)
+    prompt = sent["messages"][0]["content"]
+    assert IRI_SCALE in VISION_PROMPT and IRI_SCALE in prompt
+    assert "estimated from pictures" in prompt and "Do not add causes" in prompt
