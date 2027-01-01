@@ -149,6 +149,13 @@ def enter_condition(page: Page, surface: str | None, rating: str) -> None:
     page.select_option("#condition-rating-select", rating)
 
 
+def enter_growth(page: Page, rate: str = "3.5") -> None:
+    """Step 3: the growth rate starts empty and Next waits for it."""
+    assert page.input_value("#growth-rate-input") == ""
+    expect(page.locator("#next-btn")).to_be_disabled()
+    page.fill("#growth-rate-input", rate)
+
+
 def figures(text: str) -> dict[str, float]:
     """NPV, EIRR and BCR as written on a screen or in a report."""
     text = " ".join(text.split())
@@ -198,12 +205,15 @@ def test_unsealed_road_from_start_to_report(page):
     expect(page.locator("#next-btn")).to_be_disabled()
     page.select_option("#surface-type-select", "gravel")
     page.select_option("#condition-rating-select", "poor")
-    for _ in range(3):
-        go_next(page)
+    go_next(page)
+    enter_growth(page)
+    go_next(page)
+    go_next(page)
     screen = results(page)
     assert screen["npv"] > 0 and screen["bcr"] > 1
     pdf = check_report_agrees(page, screen)
     assert "Unsealed test road" in pdf and "Entered by hand" in pdf
+    assert re.search(r"Growth Rate\s+3\.5%", pdf)
 
 
 def test_sealed_road_in_good_condition_is_not_worth_rebuilding(page):
@@ -212,6 +222,7 @@ def test_sealed_road_in_good_condition_is_not_worth_rebuilding(page):
     assert page.input_value("#surface-type-select") == "asphalt"
     go_next(page)
     page.fill("#total-adt-input", "1000")
+    enter_growth(page)
     go_next(page)
     page.fill("#total-cost-input", "8000000")
     go_next(page)
@@ -227,6 +238,7 @@ def test_saved_video_from_start_to_report(page):
     page.get_by_text(re.compile("^Made Up Survey")).last.click()
     page.click("#run-video-btn")
     expect(page.locator("#total-adt-input")).to_be_visible()  # the app moves on to traffic by itself
+    enter_growth(page)
     go_next(page)
     expect(page.locator("#cost-per-km-display")).to_contain_text("800,000")
     go_next(page)
@@ -238,7 +250,8 @@ def test_an_empty_field_is_asked_for(page):
     choose_road(page, "Unsealed test road")
     enter_condition(page, "gravel", "poor")
     go_next(page)
-    page.fill("#growth-rate-input", "")
+    expect(page.locator("#traffic-warnings")).to_contain_text("Enter the traffic growth rate")
+    enter_growth(page, "0")
     go_next(page)
     page.fill("#total-cost-input", "")
     expect(page.locator("#next-btn")).to_be_disabled()
@@ -247,7 +260,6 @@ def test_an_empty_field_is_asked_for(page):
     go_next(page)
     page.click("#run-cba-btn")
     message = page.locator("#cba-results-area")
-    expect(message).to_contain_text("growth rate")
     expect(message).to_contain_text("discount rate")
     assert "NPV" not in message.inner_text()
 
@@ -256,6 +268,7 @@ def test_a_big_repair_of_the_old_road_is_asked_for_and_reported(page):
     choose_road(page, "Unsealed test road")
     enter_condition(page, "gravel", "poor")
     go_next(page)
+    enter_growth(page)
     go_next(page)
     assert page.input_value("#old-road-repair-input") == ""
     go_next(page)
@@ -277,8 +290,10 @@ def test_a_big_repair_of_the_old_road_is_asked_for_and_reported(page):
 def test_changing_an_input_removes_the_old_result(page):
     choose_road(page, "Unsealed test road")
     enter_condition(page, "gravel", "poor")
-    for _ in range(3):
-        go_next(page)
+    go_next(page)
+    enter_growth(page)
+    go_next(page)
+    go_next(page)
     before = results(page)
     go_back(page)
     page.fill("#total-cost-input", "9000000")

@@ -7,10 +7,7 @@ from typing import Optional
 from config.parameters import (
     ANALYSIS_PERIOD,
     BASE_YEAR,
-    DEFAULT_TRAFFIC_GROWTH_RATE,
     DEFAULT_VEHICLE_SPLIT,
-    GDP_GROWTH_RATE,
-    TRAFFIC_GDP_ELASTICITY,
     PRICE_ELASTICITY_DEMAND,
     ROAD_CAPACITY,
     VEHICLE_CLASSES,
@@ -23,14 +20,12 @@ from engine.checks import require_number, require_split, require_years
 
 def forecast_traffic(
     base_adt: float,
-    growth_rate: Optional[float] = None,
+    growth_rate: Optional[float],
     analysis_period: int = ANALYSIS_PERIOD,
     construction_years: int = DEFAULT_CONSTRUCTION_YEARS,
     *,
     road_length_km: float,
     vehicle_split: Optional[dict[str, float]] = None,
-    gdp_growth: Optional[float] = None,
-    gdp_elasticity: Optional[float] = None,
     generated_traffic_pct: Optional[float] = None,
     road_type: str = "two_lane_paved",
     base_year: int = BASE_YEAR,
@@ -40,14 +35,12 @@ def forecast_traffic(
 
     Args:
         base_adt: Base-year Average Daily Traffic (all vehicles)
-        growth_rate: Annual growth rate (decimal). If None, derived from GDP.
+        growth_rate: Annual growth rate (decimal). There is no standard value; None is refused
         analysis_period: Years of operation after construction
         construction_years: Number of construction years
         road_length_km: Road length in km
         vehicle_split: Dict of vehicle class → share (must sum to ~1.0).
             Defaults to Uganda typical split.
-        gdp_growth: GDP growth rate for elasticity method
-        gdp_elasticity: Traffic-GDP elasticity
         generated_traffic_pct: Override generated traffic as % of normal traffic
         road_type: Road type key for capacity check
         base_year: Calendar year for year 0
@@ -58,12 +51,6 @@ def forecast_traffic(
     Raises:
         ValueError: an input is missing, not a number or impossible; the message names it
     """
-    # Determine growth rate
-    if growth_rate is None:
-        gdp_g = gdp_growth if gdp_growth is not None else GDP_GROWTH_RATE
-        elast = gdp_elasticity if gdp_elasticity is not None else TRAFFIC_GDP_ELASTICITY
-        growth_rate = gdp_g * elast
-
     # Default vehicle split (Uganda typical)
     if vehicle_split is None:
         vehicle_split = dict(DEFAULT_VEHICLE_SPLIT)

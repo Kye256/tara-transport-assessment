@@ -39,7 +39,7 @@ def run_sensitivity_analysis(
     # Run base case
     base_result = run_cba(**base_inputs)
     base_npv = base_result["npv"]
-    # Test changes to the growth the base case used, including one derived from GDP
+    # Test changes to the growth the base case used
     base_inputs = base_inputs | {"growth_rate": base_result["traffic_forecast"]["growth_rate"]}
 
     single_variable_results = {}

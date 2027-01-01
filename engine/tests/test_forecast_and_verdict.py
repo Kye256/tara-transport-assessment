@@ -24,9 +24,11 @@ def test_a_forecast_worked_out_by_hand() -> None:
     assert (f["vehicle_split"], f["road_length_km"], f["analysis_period"], f["construction_years"]) == (SPLIT, 10, 2, 1)
 
 
-def test_growth_comes_from_gdp_when_it_is_not_given() -> None:
-    assert forecast_traffic(1000, road_length_km=1, gdp_growth=0.06, gdp_elasticity=1.5)["growth_rate"] == pytest.approx(0.09)
-    assert forecast_traffic(1000, 0.01, road_length_km=1, gdp_growth=0.06)["growth_rate"] == 0.01
+def test_no_growth_rate_is_assumed() -> None:
+    with pytest.raises(ValueError, match="growth_rate"):
+        forecast_traffic(1000, None, road_length_km=1)
+    with pytest.raises(ValueError, match="growth_rate"):
+        run_cba(base_adt=1000, road_length_km=1, construction_cost_total=1e6)
 
 
 def test_generated_traffic_is_half_the_fall_in_user_cost() -> None:
@@ -54,7 +56,7 @@ def test_crowding_is_reported_from_80_percent_of_capacity() -> None:
 
 def test_an_unknown_road_type_has_no_assumed_capacity() -> None:
     with pytest.raises(ValueError, match="road_type.*two_lane_paved"):
-        forecast_traffic(1000, road_length_km=1, road_type="footpath")
+        forecast_traffic(1000, 0.0, road_length_km=1, road_type="footpath")
 
 
 def test_each_benefit_is_its_own_saving_times_the_traffic() -> None:
@@ -109,7 +111,7 @@ def test_present_values_add_up_with_a_class_that_is_absent() -> None:
 ])
 def test_half_given_upkeep_of_the_new_road_is_refused(upkeep: dict, named: str) -> None:
     with pytest.raises(ValueError, match=rf"maintenance_with\[{named}\]"):
-        run_cba(road_length_km=1, construction_cost_total=1e6, base_adt=100, maintenance_with=upkeep)
+        run_cba(road_length_km=1, construction_cost_total=1e6, base_adt=100, growth_rate=0.0, maintenance_with=upkeep)
 
 
 @pytest.mark.parametrize("flows, rate", [([-100, 110], 0.10), ([-100, 0, 121], 0.10), ([-100, 450], 3.5), ([-100, 50], None),
@@ -144,7 +146,7 @@ def test_a_value_below_zero_is_refused(change: dict, named: str) -> None:
 ])
 def test_the_forecast_refuses_it_too(change: dict, named: str) -> None:
     with pytest.raises(ValueError, match=named):
-        forecast_traffic(**{"base_adt": 1000, "road_length_km": 1} | change)
+        forecast_traffic(**{"base_adt": 1000, "growth_rate": 0.0, "road_length_km": 1} | change)
 
 
 def test_a_supplied_forecast_is_checked_for_traffic_below_zero() -> None:
@@ -183,4 +185,4 @@ def test_a_road_nearing_capacity_is_not_called_full():
 
 
 def test_a_quiet_road_has_nothing_to_say_about_congestion():
-    assert describe_congestion(forecast_traffic(base_adt=500, road_length_km=10)) is None
+    assert describe_congestion(forecast_traffic(base_adt=500, growth_rate=0.035, road_length_km=10)) is None

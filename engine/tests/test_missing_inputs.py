@@ -73,15 +73,14 @@ def test_no_growth_and_no_traffic_are_values_not_gaps() -> None:
 
 def test_the_forecast_needs_a_road_length() -> None:
     with pytest.raises(TypeError, match="road_length_km"):
-        forecast_traffic(3000)
+        forecast_traffic(3000, 0.035)
 
 
 # --- sensitivity ---------------------------------------------------------------------------------
 
-def test_sensitivity_changes_the_growth_the_base_case_used() -> None:
-    derived = run_sensitivity_analysis(BASE | {"growth_rate": None})
-    given = run_sensitivity_analysis(BASE | {"growth_rate": run_cba(**BASE | {"growth_rate": None})["traffic_forecast"]["growth_rate"]})
-    assert derived == given
+def test_sensitivity_without_a_growth_rate_is_refused() -> None:
+    with pytest.raises(ValueError, match="growth_rate"):
+        run_sensitivity_analysis(BASE | {"growth_rate": None})
 
 
 def test_sensitivity_without_traffic_is_refused() -> None:

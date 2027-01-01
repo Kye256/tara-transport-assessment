@@ -89,7 +89,7 @@ def test_the_report_says_what_was_counted(upkeep: dict, words: str) -> None:
 
 
 def test_the_chat_passes_the_repair_on_and_says_when_it_was_not_given() -> None:
-    road = {"road_length_km": 10, "construction_cost_total": 4_000_000, "base_adt": 300}
+    road = {"road_length_km": 10, "construction_cost_total": 4_000_000, "base_adt": 300, "growth_rate": 0.035}
     repair = {"old_road_repair_per_km": 600_000, "old_road_repair_year": 2030}
     for tool in ("run_cba", "run_sensitivity"):
         assert "no big repair" in execute_tool(tool, road)["summary"]

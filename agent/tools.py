@@ -25,10 +25,10 @@ from config.parameters import (
     DEFAULT_CONSTRUCTION_YEARS,
     EOCK,
     MAINTENANCE_COSTS,
+    RECENT_ECONOMIC_GROWTH,
+    RECENT_ECONOMIC_GROWTH_SOURCE,
     ROAD_CAPACITY,
     ROAD_TYPE_LABELS,
-    GDP_GROWTH_RATE,
-    TRAFFIC_GDP_ELASTICITY,
 )
 
 
@@ -124,7 +124,7 @@ TOOL_DEFINITIONS = [
                 },
                 "growth_rate": {
                     "type": "number",
-                    "description": "Annual growth rate as decimal (e.g., 0.035 for 3.5%). Default: GDP-linked 3.5%",
+                    "description": "Annual traffic growth as a decimal, 0.05 for 5%. Ask the user; there is no standard value",
                 },
                 "road_length_km": {
                     "type": "number",
@@ -146,7 +146,7 @@ TOOL_DEFINITIONS = [
                     "default": "two_lane_paved",
                 },
             },
-            "required": ["base_adt", "road_length_km"],
+            "required": ["base_adt", "growth_rate", "road_length_km"],
         },
     },
     {
@@ -178,7 +178,7 @@ TOOL_DEFINITIONS = [
                 },
                 "growth_rate": {
                     "type": "number",
-                    "description": "Annual traffic growth rate as decimal (default: 0.035)",
+                    "description": "Annual traffic growth as a decimal, 0.05 for 5%. Ask the user; there is no standard value",
                 },
                 "construction_years": {
                     "type": "integer",
@@ -196,7 +196,7 @@ TOOL_DEFINITIONS = [
                     "default": EOCK,
                 },
             },
-            "required": ["road_length_km", "construction_cost_total", "base_adt"],
+            "required": ["road_length_km", "construction_cost_total", "base_adt", "growth_rate"],
         },
     },
     {
@@ -229,7 +229,7 @@ TOOL_DEFINITIONS = [
                 },
                 "growth_rate": {
                     "type": "number",
-                    "description": "Annual traffic growth rate as decimal",
+                    "description": "Annual traffic growth as a decimal, 0.05 for 5%. Ask the user; there is no standard value",
                 },
                 "construction_years": {
                     "type": "integer",
@@ -255,7 +255,7 @@ TOOL_DEFINITIONS = [
                     ),
                 },
             },
-            "required": ["road_length_km", "construction_cost_total", "base_adt"],
+            "required": ["road_length_km", "construction_cost_total", "base_adt", "growth_rate"],
         },
     },
     {
@@ -413,11 +413,9 @@ def _old_road_upkeep(tool_input: dict) -> dict[str, float]:
     return given
 
 
-def _assumed(tool_input: dict, growth_rate: float, *, discounted: bool = True) -> str:
+def _assumed(tool_input: dict, *, discounted: bool = True) -> str:
     """One line naming each standard value used because the request did not give one, or nothing."""
     used = []
-    if tool_input.get("growth_rate") is None:
-        used.append(f"traffic growth {growth_rate:.1%} a year, from GDP")
     if discounted and tool_input.get("discount_rate") is None:
         used.append(f"discount rate {EOCK:.1%}")
     if discounted and tool_input.get("old_road_routine_per_km_year") is None:
@@ -555,7 +553,7 @@ def _exec_forecast_traffic(tool_input: dict) -> dict:
             f"Final year ADT={result['summary']['final_year_adt']}, "
             f"Growth={result['growth_rate']:.1%}, "
             f"Capacity warnings: {result['summary']['years_with_capacity_issues']}{_congestion(result)}"
-            f"{_assumed(tool_input, result['growth_rate'], discounted=False)}"
+            f"{_assumed(tool_input, discounted=False)}"
         ),
         "_full_result": result,
     }
@@ -585,7 +583,7 @@ def _exec_run_cba(tool_input: dict) -> dict:
             f"  FYRR: {result['summary']['fyrr_pct']}%\n"
             f"  NPV/km: ${result['npv_per_km']:,.0f}\n"
             f"  Recommendation: {result['summary']['recommendation']}"
-            f"{_assumed(tool_input, result['traffic_forecast']['growth_rate'])}{_fixed_here()}"
+            f"{_assumed(tool_input)}{_fixed_here()}"
             f"{_congestion(result['traffic_forecast'])}"
         ),
         "_full_result": result,
@@ -617,7 +615,7 @@ def _exec_run_sensitivity(tool_input: dict) -> dict:
             f"  Viable under all scenarios: {result['summary']['viable_under_all_scenarios']}\n"
             f"  Risk: {result['summary']['risk_assessment']}\n"
             f"  Switching values: {json.dumps(result['switching_values'], indent=2)}"
-            f"{_assumed(tool_input, GDP_GROWTH_RATE * TRAFFIC_GDP_ELASTICITY)}{_fixed_here()}"
+            f"{_assumed(tool_input)}{_fixed_here()}"
         ),
     }
 
@@ -690,7 +688,7 @@ def _exec_validate_inputs(tool_input: dict) -> dict:
         if growth_rate < 0.01:
             warnings.append(
                 f"Growth rate of {growth_rate:.1%} is below 1%. "
-                "Uganda's typical range is 2-5%."
+                f"{RECENT_ECONOMIC_GROWTH} ({RECENT_ECONOMIC_GROWTH_SOURCE})."
             )
         elif growth_rate > 0.07:
             warnings.append(
@@ -698,7 +696,7 @@ def _exec_validate_inputs(tool_input: dict) -> dict:
                 "This is aggressive — verify with traffic study data."
             )
         else:
-            info.append(f"Growth rate of {growth_rate:.1%} is within typical Uganda range.")
+            info.append(f"Growth rate of {growth_rate:.1%} is between 1% and 7%.")
 
     # Validate IRI
     if iri is not None:

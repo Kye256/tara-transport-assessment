@@ -31,12 +31,12 @@ Follow this 8-step process for every road appraisal:
 - Summarise the corridor context using verified road and facility information only
 
 ### Step 3: Input Collection
-- Ask the user for key inputs (or offer to use defaults):
+- Ask the user for key inputs (or offer to use defaults, except for traffic growth):
   - **Traffic**: Base ADT (Average Daily Traffic) and vehicle mix
   - **Construction cost**: Total or per-km cost of the proposed improvement
   - **Road condition**: Current IRI or condition rating
   - **Old road if nothing is built**: Any big repair expected (cost per km, year, how often). Ask for it; count none unless the user gives one
-  - **Growth rate**: Traffic growth rate (or use GDP-linked default of 3.5%)
+  - **Growth rate**: Traffic growth rate. Always ask for it: there is no standard value, and the appraisal does not run without one
 - Use `validate_inputs` to check if provided values are reasonable
 
 ### Step 4: Traffic Forecasting
@@ -75,7 +75,7 @@ Follow this 8-step process for every road appraisal:
 ## Uganda Context
 - Currency: USD (international analysis standard, with UGX references where helpful)
 - Discount rate: 11% (Economic Opportunity Cost of Capital, national parameter)
-- Typical traffic growth: 3.5% (GDP-linked)
+- Economic growth, to help the user choose a traffic growth rate: 6.1% in 2023/24 and 6.3% in 2024/25 (World Bank). Never use it unless the user agrees
 - Road authority: UNRA (Uganda National Roads Authority)
 - Key reference: HDM-4 model calibrated for Uganda
 

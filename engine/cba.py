@@ -68,7 +68,7 @@ def run_cba(
         analysis_period: Years of operation
         base_year: Calendar base year
         base_adt: Base ADT (used if traffic_forecast is None)
-        growth_rate: Traffic growth rate (used if traffic_forecast is None). If None, derived from GDP.
+        growth_rate: Traffic growth rate. Needed unless traffic_forecast is given; there is no standard value
         vehicle_split: Vehicle class shares
         voc_without/with: VOC rates (USD/veh-km) by class
         vot_without/with: VoT rates (USD/veh-km) by class
