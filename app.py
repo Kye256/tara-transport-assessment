@@ -32,7 +32,7 @@ from config.parameters import (
     MAINTENANCE_COSTS,
     SENSITIVITY_VARIABLES,
 )
-from engine.inputs import appraisal_inputs, known_road_length_km
+from engine.inputs import appraisal_inputs, known_road_length_km, surface_from_record, voc_without_project
 from video.datasets import scan_datasets
 
 # Pre-scan video datasets at startup
@@ -310,7 +310,7 @@ def build_step2():
                                 {"label": "Concrete", "value": "concrete"},
                                 {"label": "Compacted", "value": "compacted"},
                             ],
-                            value="gravel",
+                            placeholder="Choose the surface",
                         ),
                     ], md=6),
                     dbc.Col([
@@ -323,7 +323,7 @@ def build_step2():
                                 {"label": "Poor (IRI 8-14)", "value": "poor"},
                                 {"label": "Very Poor (IRI 14+)", "value": "very_poor"},
                             ],
-                            value="poor",
+                            placeholder="Choose the condition",
                         ),
                     ], md=6),
                 ], className="mb-3"),
@@ -346,31 +346,27 @@ def build_step3():
     # Build vehicle class breakdown as an HTML table
     header = html.Thead(html.Tr([
         html.Th("Class"),
-        html.Th("ADT"),
         html.Th("Share %"),
+        html.Th("Vehicles per day"),
     ]))
 
     rows = []
     for vc in VEHICLE_CLASSES:
         label = VEHICLE_CLASS_LABELS[vc]
         pct = DEFAULT_SPLIT[vc]
-        adt_val = int(DEFAULT_ADT * pct)
         rows.append(html.Tr([
             html.Td(label),
-            html.Td(
-                dbc.Input(id={"type": "traffic-adt", "vc": vc}, type="number",
-                          value=adt_val, min=0, step=10, size="sm"),
-            ),
             html.Td(
                 dbc.Input(id={"type": "traffic-pct", "vc": vc}, type="number",
                           value=round(pct * 100, 1), min=0, max=100, step=0.1, size="sm"),
             ),
+            html.Td(id={"type": "class-traffic", "vc": vc}, className="mono"),
         ]))
 
     return dbc.Card(dbc.CardBody([
         html.Div(id="video-success-banner-step3"),
         html.H5("Traffic", className="tara-heading"),
-        html.P("Enter average daily traffic (ADT) by vehicle class.", className="text-muted"),
+        html.P("Enter the total average daily traffic (ADT) and each vehicle class's share of it.", className="text-muted"),
         dbc.Row([
             dbc.Col([
                 dbc.Label("Total ADT (Average Daily Traffic)"),
@@ -884,7 +880,7 @@ def _build_segments_from_geometries(road_record: dict) -> list[dict]:
     return segments
 
 
-# --- Step 2: Pre-fill surface from OSM ---
+# --- Step 2: Pre-fill surface from the road record ---
 
 @callback(
     Output("surface-type-select", "value"),
@@ -892,18 +888,8 @@ def _build_segments_from_geometries(road_record: dict) -> list[dict]:
     prevent_initial_call=True,
 )
 def prefill_surface(road_data):
-    if not road_data or not road_data.get("found"):
-        return "gravel"
-    surfaces = road_data.get("attributes", {}).get("surface_types", [])
-    if surfaces:
-        s = surfaces[0].lower()
-        if s in ("asphalt", "paved", "concrete"):
-            return "asphalt"
-        elif s in ("gravel", "compacted"):
-            return "gravel"
-        elif s in ("earth", "dirt", "sand", "ground"):
-            return "earth"
-    return "gravel"
+    """The surface in the road record, or nothing when the record does not say which it is."""
+    return surface_from_record(((road_data or {}).get("attributes") or {}).get("surface_types"))
 
 
 # --- Step 2: Manual Condition Entry ---
@@ -1573,6 +1559,52 @@ def validate_costs(total_cost, discount_rate_pct, analysis_period, road_data, vi
     ])
 
 
+# --- Step 3: Vehicles per day by class ---
+
+@callback(
+    Output({"type": "class-traffic", "vc": ALL}, "children"),
+    Input("total-adt-input", "value"),
+    Input({"type": "traffic-pct", "vc": ALL}, "value"),
+)
+def show_class_traffic(adt: float | None, shares: list[float | None]) -> list[str]:
+    """Vehicles per day in each class, from the total and the shares scaled to 100 % as in the appraisal."""
+    total = sum(share or 0 for share in shares)
+    if not adt or not total:
+        return ["\u2013"] * len(shares)
+    return [f"{adt * (share or 0) / total:,.0f}" for share in shares]
+
+
+# --- Step 5: Clear results that no longer match the inputs ---
+
+@callback(
+    Output("results-store", "data", allow_duplicate=True),
+    Output("sensitivity-store", "data", allow_duplicate=True),
+    Output("equity-store", "data", allow_duplicate=True),
+    Output("cba-inputs-store", "data", allow_duplicate=True),
+    Output("sensitivity-results-area", "children", allow_duplicate=True),
+    Output("cba-results-area", "children", allow_duplicate=True),
+    Output("right-panel-results", "children", allow_duplicate=True),
+    Output("ai-narrative", "children", allow_duplicate=True),
+    Input("road-data-store", "data"),
+    Input("facilities-data-store", "data"),
+    Input("condition-store", "data"),
+    Input("video-condition-store", "data"),
+    Input("total-adt-input", "value"),
+    Input("growth-rate-input", "value"),
+    Input({"type": "traffic-pct", "vc": ALL}, "value"),
+    Input("total-cost-input", "value"),
+    Input("construction-years-input", "value"),
+    Input("discount-rate-input", "value"),
+    Input("analysis-period-input", "value"),
+    Input("base-year-input", "value"),
+    prevent_initial_call=True,
+)
+def clear_old_results(*_changed: object) -> tuple:
+    """Remove every result when an input changes, so a report never mixes old results with new inputs."""
+    ask = dbc.Alert("Run the economic analysis to see results for these inputs.", color="info")
+    return None, None, None, None, None, ask, None, None
+
+
 # --- Step 5: Run CBA ---
 
 @callback(
@@ -1609,7 +1641,6 @@ def run_cba_callback(
     from output.charts import (
         create_waterfall_chart, create_cashflow_chart, create_traffic_growth_chart,
     )
-    from config.parameters import VOC_RATES
 
     try:
         cba_inputs = appraisal_inputs(
@@ -1626,27 +1657,10 @@ def run_cba_callback(
     road_length = cba_inputs["road_length_km"]
     discount_rate = cba_inputs["discount_rate"]
 
-    # IRI-based VOC scaling: adjust "without project" rates based on measured IRI
-    # Default VOC_RATES["without_project"] assumes worst case (IRI ~14).
-    # If video shows better condition, scale down VOC savings for honest CBA.
-    voc_without_override = None
-    video_iri = None
-    if condition_data and condition_data.get("source") == "video_pipeline":
-        video_iri = condition_data.get("iri")
-    if video_iri is not None:
-        # Linear interpolation: f = clamp((iri - 4) / 10, 0, 1)
-        # f=1 (IRI>=14): full without_project rates (road is very rough)
-        # f=0 (IRI<=4): use with_project rates (road already good, no VOC benefit)
-        f = max(0.0, min(1.0, (video_iri - 4) / 10))
-        voc_with = VOC_RATES["with_project"]
-        voc_wo = VOC_RATES["without_project"]
-        voc_without_override = {
-            vc: voc_with[vc] + f * (voc_wo[vc] - voc_with[vc])
-            for vc in voc_wo
-        }
-
-    if voc_without_override:
-        cba_inputs["voc_without"] = voc_without_override
+    # A smoother road costs its users less, so the project saves them less
+    iri = (condition_data or {}).get("iri")
+    if iri is not None:
+        cba_inputs["voc_without"] = voc_without_project(iri)
 
     try:
         cba_results = run_cba(**cba_inputs)
@@ -2432,14 +2446,25 @@ def export_csv(n_clicks, cba_results, road_data):
     Output("report-summary", "children"),
     Input("results-store", "data"),
     Input("current-step-store", "data"),
+    State("road-data-store", "data"),
+    State("facilities-data-store", "data"),
+    State("population-store", "data"),
+    State("sensitivity-store", "data"),
+    State("equity-store", "data"),
+    State("condition-store", "data"),
 )
-def show_report_summary(cba_results, current_step):
+def show_report_summary(cba_results, current_step, road_data, facilities_data, population_data,
+                        sensitivity_results, equity_results, condition_data):
     if current_step != 7 or not cba_results:
         return html.Div()
 
     from output.report import generate_report_markdown
     try:
-        md = generate_report_markdown(cba_results=cba_results)
+        md = generate_report_markdown(
+            road_data=road_data, facilities_data=facilities_data, population_data=population_data,
+            cba_results=cba_results, sensitivity_results=sensitivity_results,
+            equity_results=equity_results, condition_data=condition_data,
+        )
         preview = md[:2000]
         if len(md) > 2000:
             preview += "\n\n*... (truncated \u2014 download PDF for full report)*"
