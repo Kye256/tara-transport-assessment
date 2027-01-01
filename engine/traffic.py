@@ -223,6 +223,6 @@ def describe_congestion(forecast: dict) -> Optional[str]:
         return f"Traffic reaches {peak['vc_ratio']:.0%} of the road's capacity by {peak['year']}."
     return (
         f"Traffic passes the road's capacity of {forecast['capacity']:,} vehicles a day in {full[0]['year']} "
-        f"and reaches {peak['vc_ratio']:.1f} times that by {peak['year']}. The benefits do not allow for the "
-        "slower traffic this would bring, so check a wider road or a shorter period."
+        f"and reaches {peak['vc_ratio']:.1f} times that by {peak['year']}. No benefit is counted for "
+        "traffic above capacity, and the slower traffic a full road brings is not costed, so check a wider road."
     )

@@ -154,7 +154,7 @@ def run_cba(
         total_cost = construction_cost_year + net_maintenance
 
         benefits = _road_user_benefits(
-            year_data, traffic_forecast["vehicle_split"], savings, road_length_km, include_generated_traffic)
+            year_data, traffic_forecast["capacity"], traffic_forecast["vehicle_split"], savings, road_length_km, include_generated_traffic)
         total_benefits = sum(benefits.values())
 
         # Residual value in final year
@@ -238,14 +238,18 @@ def _saving(
 
 
 def _road_user_benefits(
-    year_data: dict, vehicle_split: dict[str, float], savings: dict[str, dict[str, float]],
+    year_data: dict, capacity: float, vehicle_split: dict[str, float], savings: dict[str, dict[str, float]],
     road_length_km: float, include_generated_traffic: bool,
 ) -> dict[str, float]:
     """
     What road users save in one year, in USD; nothing while the road is being built.
 
+    A full road cannot carry more, so traffic above its capacity earns nothing. Normal
+    traffic fills the road first and generated traffic takes the room that is left.
+
     Args:
         year_data: One year of the traffic forecast
+        capacity: Vehicles a day the road can carry
         vehicle_split: Share of traffic by vehicle class
         savings: USD saved per vehicle-km by vehicle class, for operating cost, time and accidents
         road_length_km: Road length in km
@@ -254,13 +258,15 @@ def _road_user_benefits(
     benefits = dict.fromkeys((*savings, "generated_traffic"), 0.0)
     if year_data["is_construction"]:
         return benefits
+    normal_adt = min(year_data["normal_adt"], capacity)
+    generated_adt = min(year_data["generated_adt"], capacity - normal_adt)
     for vc in VEHICLE_CLASSES:
         share = vehicle_split.get(vc, 0)
-        normal_vkm = year_data["normal_adt"] * share * road_length_km * 365
+        normal_vkm = normal_adt * share * road_length_km * 365
         for name, saving in savings.items():
             benefits[name] += normal_vkm * saving[vc]
         if include_generated_traffic:
-            generated_vkm = year_data["generated_adt"] * share * road_length_km * 365
+            generated_vkm = generated_adt * share * road_length_km * 365
             benefits["generated_traffic"] += generated_vkm * sum(saving[vc] for saving in savings.values()) * 0.5
     return benefits
 
@@ -288,6 +294,7 @@ def construction_phasing_for(construction_years: int) -> dict[int, float]:
 def _check_forecast(forecast: dict) -> None:
     """Raise ValueError if a forecast has a gap in its traffic or its vehicle split."""
     require_split(forecast["vehicle_split"])
+    require_number("traffic_forecast capacity", forecast.get("capacity"), above=0)
     for year in forecast["yearly"]:
         for key in ("normal_adt", "generated_adt"):
             require_number(f"traffic_forecast {year['calendar_year']} {key}", year[key], at_least=0)
