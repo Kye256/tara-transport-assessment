@@ -24,7 +24,7 @@ TOOL_LABELS = {
     "run_sensitivity": "Running sensitivity analysis",
     "create_map": "Creating map",
     "validate_inputs": "Validating inputs",
-    "calculate_equity": "Calculating equity score",
+    "count_facilities": "Counting facilities near the road",
     "generate_report": "Generating report",
 }
 
@@ -182,8 +182,8 @@ def process_message_sync(
                         tool_input["_sensitivity_results"] = agent_state.get("sensitivity_results")
                         tool_input["_equity_results"] = agent_state.get("equity_results")
 
-                    # Claude was sent a shortened copy of these; the map and the score need the whole of them
-                    if tool_name in ("create_map", "calculate_equity"):
+                    # Claude was sent a shortened copy of these; the map and the counts need the whole of them
+                    if tool_name in ("create_map", "count_facilities"):
                         for key in ("road_data", "facilities_data"):
                             if agent_state.get(key):
                                 tool_input[key] = agent_state[key]
@@ -274,7 +274,7 @@ def _update_agent_state(agent_state: dict, tool_name: str, result: dict) -> None
     elif tool_name == "run_sensitivity":
         agent_state["sensitivity_results"] = result.get("result")
 
-    elif tool_name == "calculate_equity" and "_equity_results" in result:
+    elif tool_name == "count_facilities" and "_equity_results" in result:
         agent_state["equity_results"] = result["_equity_results"]
 
     elif tool_name == "generate_report" and "_report_data" in result:

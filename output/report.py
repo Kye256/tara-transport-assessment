@@ -21,6 +21,7 @@ from output.charts import (
 )
 
 from config.parameters import EOCK
+from engine.equity import describe_facility_counts, list_facility_counts
 from engine.inputs import describe_new_road, describe_old_road_upkeep
 from engine.traffic import describe_congestion
 
@@ -43,7 +44,7 @@ def generate_report_markdown(
         population_data: Output from get_population()
         cba_results: Output from run_cba()
         sensitivity_results: Output from run_sensitivity_analysis()
-        equity_results: Output from calculate_equity_score()
+        equity_results: Output from engine.equity.count_facilities()
         condition_data: Road condition entered by hand or from the video pipeline
 
     Returns:
@@ -63,7 +64,7 @@ def generate_report_markdown(
     sections.append("---")
 
     # Executive Summary
-    sections.append(_section_executive_summary(road_data, cba_results, sensitivity_results, equity_results))
+    sections.append(_section_executive_summary(road_data, cba_results))
 
     # Road Description
     sections.append(_section_road_description(road_data))
@@ -91,7 +92,7 @@ def generate_report_markdown(
     sections.append(_section_risk_assessment(cba_results, sensitivity_results))
 
     # Recommendation
-    sections.append(_section_recommendation(cba_results, sensitivity_results, equity_results))
+    sections.append(_section_recommendation(cba_results))
 
     number = count(1)
     sections = [re.sub(r"^## ", lambda _: f"## {next(number)}. ", s) for s in sections]
@@ -228,7 +229,7 @@ def generate_report_pdf(
     # Risk & Recommendation
     pdf.add_page()
     _pdf_section_header(pdf, f"{next(number)}. Risk Assessment & Recommendation")
-    _pdf_risk_recommendation(pdf, cba_results, sensitivity_results, equity_results)
+    _pdf_risk_recommendation(pdf, cba_results, sensitivity_results)
 
     # Footer
     pdf.cell(0, 15, "", ln=True)
@@ -257,7 +258,7 @@ def get_report_summary(
             parts.append(f"Recommendation: {s['recommendation']}")
 
     if equity_results:
-        parts.append(f"Equity score: {equity_results.get('overall_score', 'N/A')}/100 ({equity_results.get('classification', '')}).")
+        parts.append(f"Within {equity_results['within_km']:g} km of the road: {list_facility_counts(equity_results)}.")
 
     return " ".join(parts)
 
@@ -309,7 +310,7 @@ def _get_road_length(road_data: Optional[dict] = None, condition_data: Optional[
     return None
 
 
-def _section_executive_summary(road_data, cba_results, sensitivity_results, equity_results) -> str:
+def _section_executive_summary(road_data, cba_results) -> str:
     lines = ["## Executive Summary", ""]
     road_name = _get_road_name(road_data)
     road_length = _get_road_length(road_data, cba_results=cba_results)
@@ -327,9 +328,6 @@ def _section_executive_summary(road_data, cba_results, sensitivity_results, equi
         lines.append(f"| Benefit-Cost Ratio (BCR) | {cba_results.get('bcr', 0):.2f} |")
         lines.append(f"| First Year Rate of Return (FYRR) | {s.get('fyrr_pct', 'N/A')}% |")
         lines.append(f"| NPV per km | ${cba_results.get('npv_per_km', 0):,.0f} |")
-
-        if equity_results:
-            lines.append(f"| Equity Score | {equity_results.get('overall_score', 'N/A')}/100 |")
 
         lines.append("")
         viable = s.get("economically_viable", False)
@@ -374,18 +372,8 @@ def _section_corridor_context(population_data, facilities_data) -> str:
 
     lines.append("")
 
-    if facilities_data and facilities_data.get("total_count", 0) > 0:
-        lines.append("### Nearby Facilities")
-        lines.append("")
-        lines.append("| Category | Count |")
-        lines.append("|----------|-------|")
-        for cat, items in facilities_data.get("facilities", {}).items():
-            if items:
-                lines.append(f"| {cat.title()} | {len(items)} |")
-        lines.append(f"")
-        lines.append(f"**Total:** {facilities_data['total_count']} facilities within corridor")
-    else:
-        lines.append("*Facility data not available.*")
+    lines.append("Hospitals, clinics, schools and markets near the road are listed under Equity Assessment."
+                 if facilities_data else "*Facility data not available.*")
 
     return "\n".join(lines)
 
@@ -489,17 +477,10 @@ def _section_equity_assessment(equity_results, population_data=None) -> str:
         lines.append("*Equity assessment not available.*")
         return "\n".join(lines)
 
-    lines.append(f"**Overall Score: {equity_results.get('overall_score', 'N/A')}/100** — {equity_results.get('classification', '')}")
-    lines.append("")
-    lines.append("| Index | Score | Weight |")
-    lines.append("|-------|-------|--------|")
-    lines.append(f"| Accessibility | {equity_results.get('accessibility_index', 'N/A')}/100 | 70% |")
-    lines.append(f"| Facility Access | {equity_results.get('facility_access_index', 'N/A')}/100 | 30% |")
-
-    breakdown = equity_results.get("breakdown", {})
-    if breakdown.get("time_saving_description"):
-        lines.append("")
-        lines.append(f"*{breakdown['time_saving_description']}*")
+    lines.append(f"| Within {equity_results['within_km']:g} km of the road | Number |")
+    lines.append("|-------|-------|")
+    lines.extend(f"| {kind.capitalize()} | {number} |" for kind, number in equity_results["counts"].items())
+    lines.extend(["", describe_facility_counts(equity_results)])
 
     lines.append("")
     lines.append(f"*{POPULATION_DEFERRED_NOTE}*")
@@ -608,7 +589,7 @@ def _section_risk_assessment(cba_results, sensitivity_results) -> str:
     return "\n".join(lines)
 
 
-def _section_recommendation(cba_results, sensitivity_results, equity_results) -> str:
+def _section_recommendation(cba_results) -> str:
     lines = ["## Recommendation", ""]
 
     if cba_results:
@@ -624,12 +605,6 @@ def _section_recommendation(cba_results, sensitivity_results, equity_results) ->
             lines.append("### Do Not Proceed (Economic Grounds)")
             lines.append("")
             lines.append(f"The project is **not economically viable** with NPV of ${cba_results.get('npv', 0):,.0f}.")
-
-        if equity_results and equity_results.get("overall_score", 0) >= 60:
-            lines.append("")
-            lines.append(f"The project scores **{equity_results['overall_score']}/100 on equity**, "
-                         f"based on accessibility and facility access indicators, indicating positive social impact that may justify investment "
-                         f"even with marginal economic returns.")
 
         lines.append("")
         lines.append("### Caveats")
@@ -721,8 +696,6 @@ def _pdf_executive_summary(pdf, road_data, cba_results, sensitivity_results, equ
         _pdf_table_row(pdf, ["EIRR", f"{s.get('eirr_pct', 'N/A')}%"], widths)
         _pdf_table_row(pdf, ["BCR", f"{cba_results.get('bcr', 0):.2f}"], widths)
         _pdf_table_row(pdf, ["FYRR", f"{s.get('fyrr_pct', 'N/A')}%"], widths)
-        if equity_results:
-            _pdf_table_row(pdf, ["Equity Score", f"{equity_results.get('overall_score', 'N/A')}/100"], widths)
 
         pdf.cell(0, 5, "", ln=True)
         viable = s.get("economically_viable", False)
@@ -782,17 +755,8 @@ def _pdf_road_description(pdf, road_data, condition_data=None, video_data=None, 
 def _pdf_corridor_context(pdf, population_data, facilities_data, video_data=None):
     _pdf_paragraph(pdf, POPULATION_DEFERRED_NOTE)
 
-    if facilities_data and facilities_data.get("total_count", 0) > 0:
-        pdf.set_font("Helvetica", "B", 11)
-        pdf.cell(0, 8, "Nearby Facilities", ln=True)
-        pdf.set_font("Helvetica", "", 10)
-
-        widths = [50, 30]
-        _pdf_table_row(pdf, ["Category", "Count"], widths, bold=True)
-        for cat, items in facilities_data.get("facilities", {}).items():
-            if items:
-                _pdf_table_row(pdf, [cat.title(), str(len(items))], widths)
-        pdf.cell(0, 3, "", ln=True)
+    if facilities_data:
+        _pdf_paragraph(pdf, "Hospitals, clinics, schools and markets near the road are listed under Equity Assessment.")
     elif video_data and video_data.get("equity_narrative"):
         # Use camera-based equity observations as corridor context
         pdf.set_font("Helvetica", "B", 11)
@@ -963,28 +927,12 @@ def _pdf_equity_assessment(pdf, equity_results, equity_narrative: str = ""):
         _pdf_paragraph(pdf, "Equity assessment not available.")
         return
 
-    eq_score = equity_results.get("overall_score", 0)
-    if eq_score <= 25:
-        eq_label = "Critical - this corridor urgently needs investment for its users"
-    elif eq_score <= 50:
-        eq_label = "High need - significant infrastructure gaps affect vulnerable users"
-    elif eq_score <= 75:
-        eq_label = "Moderate - some infrastructure serves users but gaps remain"
-    else:
-        eq_label = "Well-served - existing infrastructure meets most user needs"
-
-    pdf.set_font("Helvetica", "B", 11)
-    pdf.cell(0, 8, f"Overall Score: {eq_score}/100", ln=True)
-    pdf.set_font("Helvetica", "I", 10)
-    pdf.cell(0, 6, eq_label, ln=True)
-    pdf.set_font("Helvetica", "", 10)
-    pdf.cell(0, 3, "", ln=True)
-
-    widths = [55, 30, 25]
-    _pdf_table_row(pdf, ["Index", "Score", "Weight"], widths, bold=True)
-    _pdf_table_row(pdf, ["Accessibility", f"{equity_results.get('accessibility_index', 'N/A')}/100", "70%"], widths)
-    _pdf_table_row(pdf, ["Facility Access", f"{equity_results.get('facility_access_index', 'N/A')}/100", "30%"], widths)
+    widths = [70, 30]
+    _pdf_table_row(pdf, [f"Within {equity_results['within_km']:g} km of the road", "Number"], widths, bold=True)
+    for kind, number in equity_results["counts"].items():
+        _pdf_table_row(pdf, [kind.capitalize(), str(number)], widths)
     pdf.cell(0, 5, "", ln=True)
+    _pdf_paragraph(pdf, describe_facility_counts(equity_results))
     _pdf_paragraph(pdf, POPULATION_DEFERRED_NOTE)
 
     # Equity narrative
@@ -1071,7 +1019,7 @@ def _pdf_embed_dashcam_images(pdf, video_data: Optional[dict] = None):
         pdf.cell(0, 5, "", ln=True)
 
 
-def _pdf_risk_recommendation(pdf, cba_results, sensitivity_results, equity_results):
+def _pdf_risk_recommendation(pdf, cba_results, sensitivity_results):
     # Risks
     if sensitivity_results:
         summary = sensitivity_results.get("summary", {})
@@ -1091,11 +1039,6 @@ def _pdf_risk_recommendation(pdf, cba_results, sensitivity_results, equity_resul
 
         if s.get("recommendation"):
             _pdf_paragraph(pdf, s["recommendation"])
-
-        if equity_results and equity_results.get("overall_score", 0) >= 60:
-            _pdf_paragraph(pdf,
-                f"Equity score of {equity_results['overall_score']}/100 indicates significant "
-                f"positive social impact based on accessibility and facility access indicators.")
 
     _pdf_paragraph(pdf, "Next steps: (1) Commission traffic survey, (2) Detailed engineering design, "
                         "(3) HDM-4 feasibility study, (4) Submit to the Ministry of Works and Transport.")

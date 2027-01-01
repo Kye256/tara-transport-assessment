@@ -15,7 +15,7 @@ TARA is an AI-powered road appraisal tool that transforms dashcam footage into c
 
 [![TARA Demo](https://img.youtube.com/vi/GFCrXehS1DE/maxresdefault.jpg)](https://www.youtube.com/watch?v=GFCrXehS1DE)
 
-*3-minute demo: dashcam footage → condition assessment → economic analysis → equity scoring → PDF report*
+*3-minute demo: dashcam footage → condition assessment → economic analysis → schools, clinics and markets near the road → PDF report*
 
 ## Screenshots
 
@@ -117,7 +117,7 @@ tara-transport-assessment/
 │   ├── cba.py              # Cost-benefit analysis (NPV, EIRR, BCR, FYRR)
 │   ├── traffic.py          # Traffic forecasting (per-vehicle-class)
 │   ├── sensitivity.py      # Sensitivity & scenario analysis
-│   ├── equity.py           # Equity scoring
+│   ├── equity.py           # Hospitals, clinics, schools and markets within 2 km
 │   └── deterioration.py    # Road deterioration modelling
 ├── video/                  # Video processing pipeline
 │   ├── video_pipeline.py   # End-to-end dashcam → condition pipeline

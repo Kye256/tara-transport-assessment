@@ -17,6 +17,8 @@ import os
 import logging
 from typing import Optional
 
+import numpy as np
+
 logger = logging.getLogger(__name__)
 
 # Facility categories and their display config (imported by output/maps.py)
@@ -225,8 +227,8 @@ def get_facilities_summary(facilities_data: dict) -> str:
         return "No facilities found in the search area."
 
     parts = [
-        f"**Facilities within {facilities_data['buffer_km']}km of corridor** "
-        f"({facilities_data['total_count']} total):",
+        f"**In a rectangle around the road, widened by {facilities_data['buffer_km']:g} km** "
+        f"({facilities_data['total_count']} in all, for the map; count_facilities gives those near the road):",
     ]
 
     for category, items in facilities_data["facilities"].items():
@@ -246,29 +248,34 @@ def get_facilities_summary(facilities_data: dict) -> str:
     return "\n".join(parts)
 
 
-def calculate_distances_to_road(facilities: list[dict], road_coords: list[tuple]) -> list[dict]:
-    """Calculate the minimum distance from each facility to the road."""
-    for facility in facilities:
-        min_dist = float("inf")
-        for lat, lon in road_coords:
-            dist = _haversine(facility["lat"], facility["lon"], lat, lon)
-            if dist < min_dist:
-                min_dist = dist
-        facility["distance_to_road_km"] = round(min_dist, 2)
+def distance_to_lines_km(lat: float, lon: float, lines: list[list[tuple[float, float]]]) -> float:
+    """
+    Shortest distance in km from a place to a road, to the line between its points and not only to the points.
 
-    return sorted(facilities, key=lambda f: f["distance_to_road_km"])
+    Args:
+        lat: Latitude of the place
+        lon: Longitude of the place
+        lines: The road's unbroken parts, each a list of (lat, lon) points
+    """
+    north, east = 111.195, 111.195 * math.cos(math.radians(lat))  # km in a degree here; flat enough at a few km
+    nearest = math.inf
+    for line in lines:
+        points = np.array([(point[0], point[1]) for point in line], dtype=float)
+        points = (points - (lat, lon)) * (north, east)  # the place is now at (0, 0)
+        starts, steps = points[:-1], np.diff(points, axis=0)
+        if not len(steps):
+            starts, steps = points, np.zeros_like(points)
+        lengths = np.maximum((steps ** 2).sum(axis=1), 1e-12)
+        along = np.clip(-(starts * steps).sum(axis=1) / lengths, 0.0, 1.0)
+        nearest = min(nearest, float(np.hypot(*(starts + along[:, None] * steps).T).min()))
+    return nearest
 
 
-def _haversine(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    """Calculate distance between two points in km."""
-    R = 6371
-    dlat = math.radians(lat2 - lat1)
-    dlon = math.radians(lon2 - lon1)
-    a = (math.sin(dlat / 2) ** 2 +
-         math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) *
-         math.sin(dlon / 2) ** 2)
-    c = 2 * math.asin(math.sqrt(a))
-    return R * c
+def calculate_distances_to_road(facilities: list[dict], lines: list[list[tuple[float, float]]]) -> list[dict]:
+    """Copies of the facilities with their distance to the road (see distance_to_lines_km), nearest first."""
+    measured = [place | {"distance_to_road_km": round(distance_to_lines_km(place["lat"], place["lon"], lines), 2)}
+                for place in facilities]
+    return sorted(measured, key=lambda place: place["distance_to_road_km"])
 
 
 # Quick test

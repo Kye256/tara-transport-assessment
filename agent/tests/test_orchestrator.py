@@ -64,7 +64,7 @@ def test_running_out_of_tokens_while_thinking_is_said(claude):
     assert "max_tokens" in _ask(orchestrator.create_agent())
 
 
-@pytest.mark.parametrize("tool", ["create_map", "calculate_equity"])
+@pytest.mark.parametrize("tool", ["create_map", "count_facilities"])
 def test_a_tool_about_the_found_road_gets_the_whole_road(claude, monkeypatch, tool):
     """Claude sees a shortened copy, so the road and facilities it sends back have no coordinates."""
     given = {}

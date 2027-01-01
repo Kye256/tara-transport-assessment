@@ -1,9 +1,11 @@
-"""What the results screen shows after an appraisal: the key figures, the charts and the equity card."""
+"""What the results screen shows after an appraisal: the key figures, the charts and the facility counts."""
 
 from typing import Any, Optional
 
 import dash_bootstrap_components as dbc
 from dash import dcc, html
+
+from engine.equity import describe_facility_counts
 
 
 def metric_card(title: str, value: str, color: str = "primary") -> html.Div:
@@ -112,66 +114,11 @@ def _deterioration_chart(cba_results: dict, cba_inputs: dict, condition_data: Op
     return _chart(det_fig)
 
 
-def equity_card(equity_results: dict) -> dbc.Card:
-    """The equity score with its two parts."""
-    eq_score = equity_results.get("overall_score", 0)
-    if eq_score <= 25:
-        eq_label = "Critical \u2014 this corridor urgently needs investment"
-    elif eq_score <= 50:
-        eq_label = "High need \u2014 significant infrastructure gaps"
-    elif eq_score <= 75:
-        eq_label = "Moderate \u2014 some gaps remain"
-    else:
-        eq_label = "Well-served \u2014 meets most user needs"
-
-    equity_children = [
-        html.H6("Equity Assessment"),
-        html.Small(
-            "Population-based equity metrics are deferred pending a verified Uganda population methodology.",
-            className="text-muted d-block mb-2",
-        ),
-    ]
-
-    # Row 1: Composite score bar
-    equity_children.extend([
-        dbc.Progress(
-            value=eq_score,
-            label=f"{eq_score}/100",
-            color="success" if eq_score >= 60 else "warning",
-            className="mb-1", style={"height": "24px"},
-        ),
-        html.Small(eq_label, className="text-muted d-block mb-2"),
-    ])
-
-    # Row 2: Sub-index breakdown
-    def _idx_color(v):
-        if v >= 70:
-            return "#2d5f4a"
-        elif v < 40:
-            return "#a83a2f"
-        return "#9a6b2f"
-
-    indices = [
-        ("Accessibility", equity_results.get("accessibility_index", 0), "70%"),
-        ("Facility Access", equity_results.get("facility_access_index", 0), "30%"),
-    ]
-    idx_rows = []
-    for name, val, weight in indices:
-        idx_rows.append(html.Div([
-            html.Span(name, style={"flex": "1", "fontSize": "0.8rem"}),
-            html.Span(f"{val}/100", style={
-                "fontFamily": "'DM Mono', monospace", "fontWeight": "600",
-                "color": _idx_color(val), "fontSize": "0.8rem", "width": "55px",
-                "textAlign": "right",
-            }),
-            html.Span(weight, style={
-                "fontSize": "0.72rem", "color": "#999", "width": "30px",
-                "textAlign": "right",
-            }),
-        ], style={"display": "flex", "alignItems": "center", "gap": "6px", "padding": "2px 0"}))
-
-    equity_children.append(html.Div(idx_rows, style={
-        "borderTop": "1px solid #dee2e6", "paddingTop": "6px",
-    }))
-
-    return dbc.Card(dbc.CardBody(equity_children), className="mb-3")
+def facility_card(result: dict) -> dbc.Card:
+    """Hospitals, clinics, schools and markets near the road, one count each."""
+    return dbc.Card(dbc.CardBody([
+        html.H6(f"Within {result['within_km']:g} km of the road"),
+        html.Div([metric_card(kind.capitalize(), str(number), "info") for kind, number in result["counts"].items()],
+                 className="metric-cards-row"),
+        html.Small(describe_facility_counts(result), className="text-muted d-block mt-2"),
+    ]), className="mb-3")

@@ -183,11 +183,12 @@ POVERTY_HEADCOUNT_RATIO = {
 }
 
 # Equity parameters
+# Hospitals, clinics, schools and markets this near the road are counted. 2 km is the walking distance of the UN Rural
+# Access Index, https://unstats.un.org/bigdata/task-teams/rural-access/index.cshtml; using it for facilities is TARA's choice
+FACILITY_DISTANCE_KM = 2.0
 POVERTY_LINE_USD_DAY = 2.15  # World Bank international poverty line
 WALKING_SPEED_KMH = 4.5
 CYCLING_SPEED_KMH = 15
-VEHICLE_SPEED_GRAVEL_KMH = 40
-VEHICLE_SPEED_PAVED_KMH = 70
 
 
 # Claude models

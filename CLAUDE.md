@@ -41,7 +41,7 @@ Kasangati-Matugga road, Wakiso District, Uganda (part of Kira-Kasangati-Matugga 
 - [x] Sensitivity analysis
 - [x] Dashcam video analysis
 - [x] Manual condition entry (stored in condition-store)
-- [x] Equity scoring
+- [x] Equity: hospitals, clinics, schools and markets within 2 km of the road, counted one by one; no score until a method is agreed
 - [x] Report generation
 - [x] Plotly charts (tornado, waterfall, cashflow, traffic, scenarios)
 - [x] Input validation warnings (ADT, cost/km, discount rate, analysis period)
@@ -69,7 +69,7 @@ Kasangati-Matugga road, Wakiso District, Uganda (part of Kira-Kasangati-Matugga 
 - Survey store (`condition/store.py`): `venv/bin/python -m condition store push|pull` keeps a verified copy of a survey in a private Cloudflare R2 bucket. Settings come only from `TARA_STORE_*` environment variables. Push is a dry run unless `--execute`.
 - Prepared outputs (stage 15): `venv/bin/python -m condition store push-outputs|pull-outputs survey.yaml --survey-id ID --name NAME [--execute]` keeps the eight named outputs (`sync.json`, `centreline.json`, `sections.geojson`, `reference.json`, `pass_agreement.csv`, `frames.csv`, `section_frames.csv`, `coverage.json`) and the frames `frames.csv` lists in a separate outputs bucket (`TARA_OUTPUTS_BUCKET`, `TARA_OUTPUTS_ACCESS_KEY_ID`, `TARA_OUTPUTS_SECRET_ACCESS_KEY`; endpoint `TARA_STORE_ENDPOINT`). Not `ratings/` or `sheets/`. A name is never overwritten; a pull is refused when the survey settings differ.
 - Run: `venv/bin/python -m condition all survey.yaml`. Tests: `venv/bin/python -m pytest condition/tests`.
-- No silent fallbacks: a missing input or a failed call raises or is reported in the output (`Narrative unavailable: ...`, intervention code `NONE`). Never substitute a default condition, surface, IRI or narrative. The appraisal follows the same rule: `run_cba` refuses a missing or impossible input (`engine/checks.py`), the form asks for an empty field (`engine/inputs.py`), no big repair of the old road is assumed (a person enters it with its year, and the report states it), equity is not scored without a facility search, and the chat agent names every standard value it assumed.
+- No silent fallbacks: a missing input or a failed call raises or is reported in the output (`Narrative unavailable: ...`, intervention code `NONE`). Never substitute a default condition, surface, IRI or narrative. The appraisal follows the same rule: `run_cba` refuses a missing or impossible input (`engine/checks.py`), the form asks for an empty field (`engine/inputs.py`), no big repair of the old road is assumed (a person enters it with its year, and the report states it), traffic growth and the finished surface (sealed or gravel) are asked for, facilities are not counted without a facility search, and the chat agent names every standard value it assumed.
 - Model IDs live in `config/parameters.py` (`LEGACY_VISION_MODEL`, `AGENT_MODEL`, `NARRATIVE_MODEL`).
 
 ## Standing rules
