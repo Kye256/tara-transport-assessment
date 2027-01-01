@@ -39,9 +39,11 @@ Traffic in year t = Base ADT × (1 + growth_rate)^t
 **Growth rate options:**
 - **Direct:** User specifies annual growth rate (e.g., 1% for Highway-1)
 - **GDP elasticity:** Growth rate = GDP_growth × elasticity_factor
-  - Uganda GDP growth ~3.5%
   - Typical elasticity: 1.0-1.5 for cars, 0.8-1.2 for freight
-  - So traffic growth = 3.5% × 1.2 = 4.2% for example
+
+As built: the person gives the rate for each appraisal and the report states it. There is no standard value, because the
+old 3.5% was neither sourced nor close to recent economic growth (6.1% in 2023/24 and 6.3% in 2024/25,
+[World Bank, December 2025](https://www.worldbank.org/en/country/uganda/publication/uganda-economic-update-cultivating-prosperity-through-agro-industrialization-26th-edition)).
 
 **QUESTION FOR YOU:** In Uganda practice, do you typically use a single growth rate for all vehicle classes, or differentiated rates? The Highway-1 model uses a single rate (1%) but that seems low for Uganda. What's typical in UNRA appraisals?
 

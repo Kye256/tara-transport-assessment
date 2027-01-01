@@ -78,10 +78,13 @@ ACCIDENT_RATES = {
     },
 }
 
-# Traffic growth defaults
-DEFAULT_TRAFFIC_GROWTH_RATE = 0.035  # 3.5% (GDP-linked)
-GDP_GROWTH_RATE = 0.035  # Uganda average
-TRAFFIC_GDP_ELASTICITY = 1.0  # Conservative default
+# Traffic growth has no standard value: a person gives it for each appraisal. This is shown beside the question.
+RECENT_ECONOMIC_GROWTH = "Uganda's economy grew 6.1% in 2023/24 and 6.3% in 2024/25"
+RECENT_ECONOMIC_GROWTH_SOURCE = "World Bank, Uganda Economic Update, December 2025"
+RECENT_ECONOMIC_GROWTH_URL = (
+    "https://www.worldbank.org/en/country/uganda/publication/"
+    "uganda-economic-update-cultivating-prosperity-through-agro-industrialization-26th-edition"
+)
 
 # Generated traffic
 PRICE_ELASTICITY_DEMAND = -0.5  # From Highway-1 model

@@ -24,13 +24,15 @@ from config.parameters import (
     EOCK,
     ANALYSIS_PERIOD,
     BASE_YEAR,
-    DEFAULT_TRAFFIC_GROWTH_RATE,
     DEFAULT_CONSTRUCTION_YEARS,
     VEHICLE_CLASSES,
     VEHICLE_CLASS_LABELS,
     CONSTRUCTION_COST_BENCHMARKS,
     MAINTENANCE_COSTS,
     SENSITIVITY_VARIABLES,
+    RECENT_ECONOMIC_GROWTH,
+    RECENT_ECONOMIC_GROWTH_SOURCE,
+    RECENT_ECONOMIC_GROWTH_URL,
 )
 from engine.inputs import (
     appraisal_inputs, describe_old_road_upkeep, known_road_length_km, surface_from_record, voc_without_project,
@@ -364,9 +366,13 @@ def build_step3():
                           value=DEFAULT_ADT, min=100, step=100),
             ], md=6),
             dbc.Col([
-                dbc.Label("Growth Rate (% p.a.)"),
+                dbc.Label("Traffic growth (% a year)"),
+                html.Small([
+                    f"Needed. {RECENT_ECONOMIC_GROWTH} (",
+                    html.A(RECENT_ECONOMIC_GROWTH_SOURCE, href=RECENT_ECONOMIC_GROWTH_URL, target="_blank"),
+                    "). Past counts on this road are better evidence.",
+                ], className="tara-helper-text"),
                 dbc.Input(id="growth-rate-input", type="number",
-                          value=round(DEFAULT_TRAFFIC_GROWTH_RATE * 100, 1),
                           min=0, max=15, step=0.1),
             ], md=6),
         ], className="mb-3"),
@@ -1337,17 +1343,18 @@ def run_video_pipeline(n_clicks, force_reanalyse, video_path_input, gpx_path_inp
     Input("road-data-store", "data"),
     Input("condition-store", "data"),
     Input("total-adt-input", "value"),
+    Input("growth-rate-input", "value"),
     Input("total-cost-input", "value"),
     Input("results-store", "data"),
 )
-def gate_next_button(current_step, road_data, condition_data, adt, cost, results):
+def gate_next_button(current_step, road_data, condition_data, adt, growth, cost, results):
     """Whether Next is off. Only this sets it: with two, the slower answer won and could open a step too early."""
     if current_step == 1:
         return True  # Always disabled on step 1 (use Begin Analysis)
     elif current_step == 2:
         return not (condition_data and condition_data.get("source"))
     elif current_step == 3:
-        return not (adt and adt > 0)
+        return not (adt and adt > 0) or growth is None  # 0 is an answer
     elif current_step == 4:
         return not (cost and cost > 0)
     elif current_step == 5:
@@ -1481,13 +1488,16 @@ def show_video_cost_breakdown(video_data, current_step):
 @callback(
     Output("traffic-warnings", "children"),
     Input("total-adt-input", "value"),
+    Input("growth-rate-input", "value"),
 )
-def validate_traffic(adt):
-    """Show warnings for unusual traffic values."""
-    if not adt:
-        return html.Div()
+def validate_traffic(adt, growth):
+    """Show warnings for unusual traffic values, and what is still needed."""
     warnings = []
-    if adt > 50000:
+    if growth is None:
+        warnings.append("Enter the traffic growth rate (0 to 15% a year) to go on. 0 means no growth.")
+    if not adt:
+        pass
+    elif adt > 50000:
         warnings.append("Traffic seems very high (>50,000 ADT) \u2014 please verify.")
     elif adt < 10:
         warnings.append("Traffic seems very low (<10 ADT) \u2014 please verify.")

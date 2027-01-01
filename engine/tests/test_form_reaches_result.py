@@ -63,15 +63,15 @@ def test_surface_and_condition_start_empty_and_next_waits(app):
     for name in ("surface-type-select", "condition-rating-select"):
         assert getattr(component(step, name), "value", None) is None
     assert app.store_manual_condition("gravel", None, None) is None
-    assert app.gate_next_button(2, ROAD, None, None, None, None) is True
+    assert app.gate_next_button(2, ROAD, None, None, None, None, None) is True
 
 
 def test_only_one_rule_decides_whether_next_is_on(app):
     rules = [k for k in app.app.callback_map | dash._callback.GLOBAL_CALLBACK_MAP if "next-btn.disabled" in k]
     assert len(rules) == 1
-    assert app.gate_next_button(5, ROAD, {"source": "manual"}, 3000, 5_000_000, None) is True
-    assert app.gate_next_button(6, ROAD, None, None, None, None) is False
-    assert app.gate_next_button(7, ROAD, None, None, None, {"npv": 1}) is True
+    assert app.gate_next_button(5, ROAD, {"source": "manual"}, 3000, 3.5, 5_000_000, None) is True
+    assert app.gate_next_button(6, ROAD, None, None, None, None, None) is False
+    assert app.gate_next_button(7, ROAD, None, None, None, None, {"npv": 1}) is True
 
 
 def test_every_box_on_the_traffic_step_is_read_by_the_app(app):
@@ -86,6 +86,16 @@ def test_vehicles_per_class_are_worked_out_from_the_shares(app):
     assert app.show_class_traffic(3000, [45, 25, 20, 10]) == ["1,350", "750", "600", "300"]
     assert app.show_class_traffic(1000, [1, 1, 1, 1]) == ["250"] * 4  # shares are scaled to 100 %, as in the appraisal
     assert app.show_class_traffic(None, [45, 25, 20, 10]) == ["–"] * 4
+
+
+def test_growth_starts_empty_and_is_asked_for(app):
+    assert getattr(component(app.build_step3(), "growth-rate-input"), "value", None) is None
+    step = str(app.build_step3())
+    assert "6.3%" in step and "worldbank.org" in step
+    assert app.gate_next_button(3, ROAD, None, 3000, None, None, None) is True
+    assert app.gate_next_button(3, ROAD, None, 3000, 0, None, None) is False  # no growth is an answer
+    assert "growth rate" in str(app.validate_traffic(3000, None))
+    assert "growth rate" not in str(app.validate_traffic(3000, 0))
 
 
 def test_changing_an_input_clears_the_old_results(app):

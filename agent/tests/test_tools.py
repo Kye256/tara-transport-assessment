@@ -1,5 +1,7 @@
 """The chat agent's tools say what was assumed and what is missing. No call is made."""
 
+import json
+
 import pytest
 
 from agent.prompts import SYSTEM_PROMPT
@@ -7,12 +9,23 @@ from agent.tools import TOOL_DEFINITIONS, execute_tool
 from config.parameters import EOCK
 from engine.cba import run_cba
 
-ROAD = {"road_length_km": 10, "construction_cost_total": 8_000_000, "base_adt": 3000}
+ROAD = {"road_length_km": 10, "construction_cost_total": 8_000_000, "base_adt": 3000, "growth_rate": 0.035}
 UPKEEP = {"old_road_routine_per_km_year": 2560, "old_road_repair_per_km": 0}
 
 
-def test_a_growth_rate_nobody_gave_is_called_assumed():
-    assert "assumed" in execute_tool("run_cba", ROAD)["summary"]
+@pytest.mark.parametrize("name", ["forecast_traffic", "run_cba", "run_sensitivity"])
+def test_a_growth_rate_nobody_gave_is_asked_for(name):
+    tool = next(t for t in TOOL_DEFINITIONS if t["name"] == name)
+    assert "growth_rate" in tool["input_schema"]["required"]
+    without = {key: value for key, value in ROAD.items() if key != "growth_rate"}
+    assert "growth_rate" in execute_tool(name, without)["error"]
+
+
+def test_the_chat_is_told_no_standard_growth_rate():
+    assert "3.5%" not in SYSTEM_PROMPT and "0.035" not in json.dumps(TOOL_DEFINITIONS)
+
+
+def test_nothing_is_called_assumed_when_everything_is_given():
     assert "assumed" not in execute_tool("run_cba", ROAD | {"growth_rate": 0.035, "discount_rate": 0.12, "construction_years": 3, "analysis_period": 20} | UPKEEP)["summary"]
 
 
@@ -42,9 +55,8 @@ def test_sensitivity_uses_the_requested_discount_rate():
 
 
 def test_sensitivity_says_when_it_assumed_the_discount_rate():
-    found = execute_tool("run_sensitivity", {"base_adt": 3000, "road_length_km": 10, "construction_cost_total": 8e6})
+    found = execute_tool("run_sensitivity", ROAD)
     assert "discount rate 11.0%" in found["summary"]
-    assert "traffic growth" in found["summary"]
 
 
 def test_the_tools_state_the_standard_discount_rate():
