@@ -59,6 +59,10 @@ Generalised cost change = (RUC_without - RUC_with - Toll) / RUC_without
 ### 1.4 Capacity Check
 If forecast traffic exceeds road capacity, cap it and flag congestion.
 
+As built: benefits are counted for traffic up to the capacity only. Normal traffic fills the road first and generated
+traffic takes what room is left. The forecast still shows all the traffic, and the report names the year the road fills.
+The slower speeds of a full road are not costed.
+
 Capacity of new road = Capacity factor × old road capacity (Highway-1 uses factor of 2)
 
 **Annual traffic volumes:**
