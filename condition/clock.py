@@ -15,12 +15,14 @@ resolve, and anything else is unconfirmed.
 from __future__ import annotations
 
 import math
+from concurrent.futures import ThreadPoolExecutor
 
 import cv2
 import numpy as np
 
 from condition.sync import Clip, SyncError
 from config.parameters import (
+    CLOCK_CLIPS_AT_ONCE,
     CLOCK_FLOW_PAIRS_PER_S,
     CLOCK_HZ,
     CLOCK_MAX_GPS_GAP_S,
@@ -58,30 +60,37 @@ def yaw_series(clips: list[Clip]) -> tuple[np.ndarray, np.ndarray]:
 
     Yaw is read between pairs of consecutive frames. Frames are shrunk to small
     grey copies here on purpose: this measures motion only and is never used to
-    judge condition.
+    judge condition. Several clips are read at once, as OpenCV works outside
+    Python's lock; the result is in clip order whatever finishes first.
     """
+    with ThreadPoolExecutor(CLOCK_CLIPS_AT_ONCE) as pool:
+        series = list(pool.map(_clip_yaw, clips))
+    return (np.array([t for times, _ in series for t in times]), np.array([y for _, yaw in series for y in yaw]))
+
+
+def _clip_yaw(clip: Clip) -> tuple[list[float], list[float]]:
+    """Times and yaw for one clip, as yaw_series gives them."""
     times: list[float] = []
     yaw: list[float] = []
-    for clip in clips:
-        cap = cv2.VideoCapture(clip.path)
-        every = max(1, int(round(clip.fps / CLOCK_FLOW_PAIRS_PER_S)))  # a pair starts every this many frames
-        i, previous = 0, None
-        try:
-            while cap.grab():
-                starts, ends = i % every == 0, previous is not None
-                if starts or ends:
-                    ok, frame = cap.retrieve()
-                    if not ok:
-                        break
-                    grey = _small_grey(frame)
-                    if ends:
-                        times.append(clip.start_utc + (i - 0.5) / clip.fps)
-                        yaw.append(_yaw(previous, grey) * clip.fps)
-                    previous = grey if starts else None
-                i += 1
-        finally:
-            cap.release()
-    return np.array(times), np.array(yaw)
+    cap = cv2.VideoCapture(clip.path)
+    every = max(1, int(round(clip.fps / CLOCK_FLOW_PAIRS_PER_S)))  # a pair starts every this many frames
+    i, previous = 0, None
+    try:
+        while cap.grab():
+            starts, ends = i % every == 0, previous is not None
+            if starts or ends:
+                ok, frame = cap.retrieve()
+                if not ok:
+                    break
+                grey = _small_grey(frame)
+                if ends:
+                    times.append(clip.start_utc + (i - 0.5) / clip.fps)
+                    yaw.append(_yaw(previous, grey) * clip.fps)
+                previous = grey if starts else None
+            i += 1
+    finally:
+        cap.release()
+    return times, yaw
 
 
 def _on_grid(t: np.ndarray, x: np.ndarray, grid: np.ndarray, max_gap: float) -> np.ndarray:

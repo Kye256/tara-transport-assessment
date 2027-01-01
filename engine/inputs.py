@@ -68,6 +68,7 @@ def new_road_arguments(
         raise ValueError(f"Empty or outside the allowed range: {'; '.join(missing)}.")
     return {
         "new_road_surface": "gravel",
+        "road_type": "two_lane_gravel",
         "new_road_iri": gravel_iri,
         "voc_with": _rates_at(VOC_RATES, gravel_iri),
         "vot_without": _rates_at(VOT_RATES, ROUGH_IRI if iri_today is None else iri_today),
@@ -139,6 +140,7 @@ def appraisal_inputs(
     repair_per_km: Optional[float],
     repair_year: Optional[int],
     repair_every_years: Optional[int],
+    road_type: Optional[str],
     finished_surface: Optional[str],
     gravel_iri: Optional[float] = None,
     gravel_routine: Optional[float] = None,
@@ -173,6 +175,7 @@ def appraisal_inputs(
         "discount rate": discount_rate_pct,
         "analysis period": analysis_period,
         "base year": base_year,
+        "lanes of the finished road": road_type,
         "old road's routine upkeep": old_road_routine,
         "finished road's surface": finished_surface,
         "road length (select a road or analyse a survey video)": road_length,
@@ -191,7 +194,6 @@ def appraisal_inputs(
     today = {} if iri is None else {"voc_without": voc_without_project(iri)}
     return {
         **today,
-        **finished,
         "base_adt": float(adt),
         "growth_rate": growth_rate_pct / 100.0,
         "road_length_km": road_length,
@@ -200,6 +202,8 @@ def appraisal_inputs(
         "discount_rate": discount_rate_pct / 100.0,
         "analysis_period": analysis_period,
         "base_year": base_year,
+        "road_type": road_type,
         "vehicle_split": {vc: share / total_share for vc, share in shares.items()},
         "maintenance_without": old_road_upkeep(old_road_routine, repair_per_km, repair_year, repair_every_years),
+        **finished,  # a gravel road also has its own capacity, whatever lanes were chosen for a sealed one
     }

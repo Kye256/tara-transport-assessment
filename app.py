@@ -29,6 +29,8 @@ from config.parameters import (
     VEHICLE_CLASS_LABELS,
     CONSTRUCTION_COST_BENCHMARKS,
     MAINTENANCE_COSTS,
+    ROAD_CAPACITY,
+    ROAD_TYPE_LABELS,
     SENSITIVITY_VARIABLES,
     RECENT_ECONOMIC_GROWTH,
     RECENT_ECONOMIC_GROWTH_SOURCE,
@@ -434,7 +436,8 @@ def build_step4():
             ], md=6),
         ], className="mb-3"),
         html.Div([
-            html.P("A gravel road has no standard values here, so all four are needed.", className="text-muted"),
+            html.P("A gravel road has no standard values here, so all four are needed. It is counted as carrying "
+                   f"up to {ROAD_CAPACITY['two_lane_gravel']:,} vehicles a day.", className="text-muted"),
             dbc.Row([
                 dbc.Col([
                     dbc.Label("Average roughness it will be kept at (IRI, m/km)"),
@@ -456,6 +459,15 @@ def build_step4():
                 ], md=6),
             ], className="mb-3"),
         ], id="gravel-road-inputs", style={"display": "none"}),
+        html.Div(dbc.Row([
+            dbc.Col([
+                dbc.Label("Lanes of the finished road"),
+                dbc.Select(id="road-type-select", value="two_lane_paved", options=[
+                    {"label": f"{label} (up to {ROAD_CAPACITY[name]:,} vehicles a day)", "value": name}
+                    for name, label in ROAD_TYPE_LABELS.items()]),
+                html.Small("No benefit is counted for traffic above this.", className="tara-helper-text"),
+            ], md=6),
+        ], className="mb-3"), id="sealed-road-inputs"),
         html.H6("The old road if nothing is built", className="tara-heading"),
         html.P("The project saves this money, so a big repair here makes the project look better. "
                "Enter one only if it is really expected, such as regravelling or an overlay. "
@@ -1599,11 +1611,13 @@ def show_class_traffic(adt: float | None, shares: list[float | None]) -> list[st
 
 @callback(
     Output("gravel-road-inputs", "style"),
+    Output("sealed-road-inputs", "style"),
     Input("finished-surface-select", "value"),
 )
-def show_gravel_inputs(finished_surface: str | None) -> dict[str, str]:
-    """Show the gravel road's questions only when the finished road is gravel."""
-    return {} if finished_surface == "gravel" else {"display": "none"}
+def show_gravel_inputs(finished_surface: str | None) -> tuple[dict[str, str], dict[str, str]]:
+    """Show the gravel road's questions only when the finished road is gravel, and the lanes only when it is not."""
+    shown, hidden = {}, {"display": "none"}
+    return (shown, hidden) if finished_surface == "gravel" else (hidden, shown)
 
 
 # --- Step 5: Clear results that no longer match the inputs ---
@@ -1629,6 +1643,7 @@ def show_gravel_inputs(finished_surface: str | None) -> dict[str, str]:
     Input("discount-rate-input", "value"),
     Input("analysis-period-input", "value"),
     Input("base-year-input", "value"),
+    Input("road-type-select", "value"),
     Input("old-road-routine-input", "value"),
     Input("old-road-repair-input", "value"),
     Input("old-road-repair-year-input", "value"),
@@ -1677,6 +1692,7 @@ def clear_old_results(*_changed: object) -> tuple:
     State("regravel-cost-input", "value"),
     State("regravel-every-input", "value"),
     State("video-condition-store", "data"),
+    State("road-type-select", "value"),
     prevent_initial_call=True,
 )
 def run_cba_callback(
@@ -1686,7 +1702,7 @@ def run_cba_callback(
     discount_rate_pct, analysis_period, base_year,
     old_road_routine, repair_per_km, repair_year, repair_every_years,
     finished_surface, gravel_iri, gravel_routine, regravel_per_km, regravel_every_years,
-    video_data,
+    video_data, road_type,
 ):
     from engine.cba import run_cba
     from engine.equity import calculate_equity_score
@@ -1698,7 +1714,7 @@ def run_cba_callback(
             construction_years=construction_years, discount_rate_pct=discount_rate_pct,
             analysis_period=analysis_period, base_year=base_year,
             old_road_routine=old_road_routine, repair_per_km=repair_per_km, repair_year=repair_year,
-            repair_every_years=repair_every_years,
+            repair_every_years=repair_every_years, road_type=road_type,
             finished_surface=finished_surface, gravel_iri=gravel_iri, gravel_routine=gravel_routine,
             regravel_per_km=regravel_per_km, regravel_every_years=regravel_every_years,
             iri=(condition_data or {}).get("iri"),

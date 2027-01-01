@@ -28,6 +28,8 @@ from config.parameters import (
     MAINTENANCE_COSTS,
     RECENT_ECONOMIC_GROWTH,
     RECENT_ECONOMIC_GROWTH_SOURCE,
+    ROAD_CAPACITY,
+    ROAD_TYPE_LABELS,
 )
 
 
@@ -183,6 +185,11 @@ TOOL_DEFINITIONS = [
             "properties": {
                 **OLD_ROAD_UPKEEP,
                 **NEW_ROAD,
+                "road_type": {
+                    "type": "string",
+                    "enum": list(ROAD_TYPE_LABELS),
+                    "description": "Lanes of the finished road; benefits stop at its capacity (default: two_lane_paved)",
+                },
                 "road_length_km": {
                     "type": "number",
                     "description": "Road length in km",
@@ -230,6 +237,11 @@ TOOL_DEFINITIONS = [
             "properties": {
                 **OLD_ROAD_UPKEEP,
                 **NEW_ROAD,
+                "road_type": {
+                    "type": "string",
+                    "enum": list(ROAD_TYPE_LABELS),
+                    "description": "Lanes of the finished road; benefits stop at its capacity (default: two_lane_paved)",
+                },
                 "road_length_km": {
                     "type": "number",
                     "description": "Road length in km",
@@ -430,7 +442,9 @@ def _old_road_upkeep(tool_input: dict) -> dict[str, float]:
 
 def _new_road(tool_input: dict) -> dict:
     """The arguments of run_cba for the road after the works; what the request leaves out is refused."""
-    return new_road_arguments(
+    if tool_input.get("finished_surface") == "gravel" and tool_input.get("road_type") == "dual_carriageway":
+        raise ValueError("a gravel dual carriageway cannot be appraised")
+    return {"road_type": tool_input.get("road_type", "two_lane_paved")} | new_road_arguments(
         tool_input.get("finished_surface"), gravel_iri=tool_input.get("gravel_iri"),
         gravel_routine=tool_input.get("gravel_routine_per_km_year"), regravel_per_km=tool_input.get("regravel_per_km"),
         regravel_every_years=tool_input.get("regravel_every_years"))
@@ -445,6 +459,9 @@ def _assumed(tool_input: dict, *, discounted: bool = True) -> str:
         used.append(f"routine upkeep of the old road ${MAINTENANCE_COSTS['without_project']['routine_annual']:,} per km a year")
     if discounted and tool_input.get("old_road_repair_per_km") is None:
         used.append("no big repair of the old road if nothing is built")
+    if tool_input.get("road_type") is None:
+        lanes = "two_lane_gravel" if tool_input.get("finished_surface") == "gravel" else "two_lane_paved"
+        used.append(f"two lanes, which carry {ROAD_CAPACITY[lanes]:,} vehicles a day")
     if tool_input.get("construction_years") is None:
         used.append(f"construction period {DEFAULT_CONSTRUCTION_YEARS} years")
     if tool_input.get("analysis_period") is None:
