@@ -87,6 +87,29 @@ body {
     letter-spacing: 0.02em;
 }
 
+.tara-sign-out {
+    font-size: 0.82rem;
+    color: var(--tara-white);
+    background: transparent;
+    border: 1px solid var(--tara-green-300);
+    border-radius: var(--radius-sm);
+    padding: 3px 10px;
+}
+
+.tara-sign-out:hover { background: var(--tara-green-700); }
+
+#signed-out-bar {
+    position: fixed;
+    inset: 0 0 auto 0;
+    z-index: 2000;
+    padding: 12px 24px;
+    text-align: center;
+    font-size: 1rem;
+    color: var(--tara-slate-900);
+    background: var(--tara-amber-light);
+    border-bottom: 2px solid var(--tara-amber);
+}
+
 /* --- Two-Panel Layout --- */
 .tara-layout {
     display: flex;

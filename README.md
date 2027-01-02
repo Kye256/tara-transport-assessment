@@ -80,7 +80,7 @@ export ANTHROPIC_API_KEY=your_key_here  # for the chat and video analysis
 export TARA_CARTO_KEY=your_carto_key     # optional: CARTO Voyager basemap; without it the map uses OpenStreetMap tiles
 python app.py
 ```
-Open http://localhost:8050
+Open http://localhost:8050. To host it for other people, with a login, see [docs/HOSTING.md](docs/HOSTING.md).
 
 ### Saved video results
 Video results are saved in `data/videos/<dataset>/cache/` on your own machine and reused on the next run. They hold
@@ -103,6 +103,7 @@ GPS positions of real surveys, so they are not in this repository.
 ```
 tara-transport-assessment/
 ├── app.py                  # Main Dash application (7-step wizard + map)
+├── access/                 # Login: accounts, sessions, guard before every page
 ├── agent/                  # Claude orchestrator
 │   ├── orchestrator.py     # Agent loop with tool_use
 │   ├── tools.py            # Tool definitions for the agent

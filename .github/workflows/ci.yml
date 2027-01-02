@@ -15,7 +15,7 @@ jobs:
           python-version: "3.12"  # requirements.txt pins (rasterio 1.5.0) need 3.12 or later
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: python tools/verify.py --stage 13
-      - run: python -m pytest -q --import-mode=importlib engine/tests agent/tests output/tests video/test_vision_fallback.py video/test_track_limits.py video/test_section_condition.py
+      - run: python -m pytest -q --import-mode=importlib access/tests engine/tests agent/tests output/tests video/test_vision_fallback.py video/test_track_limits.py video/test_section_condition.py
   screens:
     runs-on: ubuntu-latest  # has Google Chrome installed
     steps:
