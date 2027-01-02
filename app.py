@@ -20,6 +20,7 @@ import dash_leaflet as dl
 
 load_dotenv()
 
+from access.login import Login
 from config.parameters import (
     EOCK,
     ANALYSIS_PERIOD,
@@ -69,6 +70,8 @@ app = dash.Dash(
 )
 server = app.server
 server.config["MAX_CONTENT_LENGTH"] = 64 * 1024 * 1024  # the page's own data reaches a few MB; refuse far more
+login = Login()  # in front of every page, file and callback; see docs/HOSTING.md
+login.guard(server)
 
 STEP_LABELS = [
     "Road",
@@ -583,7 +586,10 @@ app.layout = html.Div([
             html.Span("TARA", className="tara-wordmark"),
             html.Span("Transport Appraisal & Risk Analysis", className="tara-subtitle d-none d-md-inline"),
         ]),
-        html.Span("Built with Claude", className="tara-badge d-none d-md-inline"),
+        html.Div([
+            html.Span("Built with Claude", className="tara-badge d-none d-md-inline"),
+            html.Div(id="sign-out-corner"),
+        ], className="d-flex align-items-center gap-3"),
     ], className="tara-header"),
 
     # Two-panel layout
@@ -627,6 +633,16 @@ app.layout = html.Div([
         className="tara-footer",
     ),
 ])
+
+
+@callback(Output("sign-out-corner", "children"), Input("sign-out-corner", "id"))
+def show_sign_out(_):
+    """Who is signed in, with a way out. Nothing when the app runs on one's own machine without a login."""
+    name = login.name()
+    if name is None:
+        return None
+    return html.Form([html.Span(name, className="tara-subtitle me-2"), html.Button("Sign out", className="tara-sign-out")],
+                     method="POST", action="/logout")
 
 
 # ============================================================
@@ -2366,4 +2382,8 @@ def show_report_summary(cba_results, current_step, road_data, facilities_data, p
 
 if __name__ == "__main__":
     # Debug mode runs any code typed into the page, so it is off unless asked for
-    app.run(debug=os.environ.get("TARA_DEBUG") == "1", port=8050)
+    debug = os.environ.get("TARA_DEBUG") == "1"
+    if debug and login.accounts:
+        raise SystemExit("TARA_DEBUG gets past the login. Unset it, or unset TARA_ACCOUNTS_DB to work on your own machine.")
+    login.allow_this_machine()
+    app.run(host="127.0.0.1", debug=debug, port=8050)

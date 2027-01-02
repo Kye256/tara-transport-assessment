@@ -15,6 +15,7 @@ TARA is an AI agent for road project appraisal, built for the Anthropic Claude C
 
 ## Key Files
 - `app.py` — Main Dash application (wizard + map layout)
+- `access/` — Login in front of every page, file and callback (`TARA_ACCOUNTS_DB`, `python -m access add NAME`; no accounts means closed, except `python app.py` on the same machine); see `docs/HOSTING.md`
 - `skills/road_database.py` — Local road database (pre-processed Uganda GeoJSON)
 - `skills/` — Data gathering modules (OSM facilities, WorldPop, etc.)
 - `engine/` — Analysis modules (CBA, traffic, sensitivity)
