@@ -46,6 +46,7 @@ def go_back(page: Page) -> None:
 
 def choose_road(page: Page, name: str) -> None:
     page.click("#road-select-dropdown")
+    expect(page.locator(".dash-dropdown-search")).to_be_focused()  # until then a typed space closes the list
     page.keyboard.type(name[:8])
     page.get_by_text(re.compile(f"^{name}")).first.click()
     expect(page.locator("#road-search-result")).to_contain_text("10.0 km")
